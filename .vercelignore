@@ -3,6 +3,8 @@ data
 dist
 dist-server
 server
+packages
+scripts
 .git
 .DS_Store
 *.log

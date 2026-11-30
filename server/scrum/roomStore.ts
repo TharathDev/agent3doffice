@@ -31,7 +31,9 @@ interface PersistedState {
   customNames: Record<string, string>;
 }
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DATA_DIR = process.env.AGENT_ROOMS_DATA_DIR
+  ? path.resolve(process.env.AGENT_ROOMS_DATA_DIR)
+  : path.resolve(process.cwd(), 'data');
 const STATE_FILE = path.join(DATA_DIR, 'room-state.json');
 const NOTES_DIR = path.join(DATA_DIR, 'meeting-notes');
 

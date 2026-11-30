@@ -18,18 +18,29 @@ npm start
 
 Open `http://127.0.0.1:4310`.
 
-## Hosted on Vercel + Local Bridge
+## Hosted on Vercel + Local Bridge (`npx agent3doffice`)
 
-1. Deploy the static frontend to Vercel (uses `vercel.json`):
-   ```bash
-   vercel --prod
-   ```
-2. Run the local bridge on your machine and auto-open your hosted URL paired with a one-time secret token:
-   ```bash
-   npm run bridge -- --ui https://<your-app>.vercel.app --open
-   ```
+Live UI: https://agent-rooms-cyan.vercel.app
+
+Run from **any folder** (no clone required once published to npm):
+```bash
+npx agent3doffice
+```
+
+Or run directly from this repo:
+```bash
+npm run bridge -- --ui https://agent-rooms-cyan.vercel.app --open
+```
 
 The pairing token is placed strictly in the URL `#hash` fragment (never sent to Vercel) and verified via `Authorization: Bearer <token>` on REST endpoints and `?token=` on WebSockets.
+
+### Publishing the CLI Package (`packages/agent3doffice`)
+```bash
+npm run build:cli
+cd packages/agent3doffice
+npm login
+npm publish
+```
 
 ## Development & Tests
 

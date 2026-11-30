@@ -37,10 +37,12 @@ export const BridgeModal: React.FC<BridgeModalProps> = ({
 
   const hostedOnline = isHostedRemoteOrigin();
   const uiOrigin =
-    typeof window !== 'undefined' ? window.location.origin : 'https://your-app.vercel.app';
-  const startCmd = hostedOnline
-    ? `npm run bridge -- --ui ${uiOrigin} --open`
-    : 'npm run bridge -- --ui https://your-app.vercel.app --open';
+    typeof window !== 'undefined' ? window.location.origin : 'https://agent-rooms-cyan.vercel.app';
+  const defaultVercelOrigin = 'https://agent-rooms-cyan.vercel.app';
+  const startCmd =
+    hostedOnline && uiOrigin !== defaultVercelOrigin
+      ? `npx agent3doffice --ui ${uiOrigin}`
+      : 'npx agent3doffice';
 
   useEffect(() => {
     if (!open) return;
@@ -154,10 +156,10 @@ export const BridgeModal: React.FC<BridgeModalProps> = ({
           </div>
           <pre className="bridge-cmd-code">{startCmd}</pre>
           <p className="field-hint">
-            Launching with <code>--open</code> automatically pairs this tab with a one-time secret
-            token in the URL hash (never sent to Vercel). Works directly in Chrome, Edge, Arc, and
-            Brave. For Safari or remote devices, connect via a Tailscale or Cloudflare HTTPS tunnel
-            URL below.
+            Run from any folder — no repo clone required. It automatically pairs this tab with a
+            one-time secret token in the URL hash (never sent to Vercel) and stores state in{' '}
+            <code>~/.agent3doffice</code>. Works directly in Chrome, Edge, Arc, and Brave; for
+            Safari or remote devices, connect via a Tailscale or Cloudflare HTTPS tunnel URL below.
           </p>
         </div>
 

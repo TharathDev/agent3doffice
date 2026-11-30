@@ -4,6 +4,7 @@ node_modules/
 # Build outputs
 dist/
 dist-server/
+packages/agent3doffice/dist/
 
 # Runtime state & meeting notes
 data/

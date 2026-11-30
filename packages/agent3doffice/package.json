@@ -1,0 +1,38 @@
+{
+  "name": "agent3doffice",
+  "version": "1.0.0",
+  "description": "Local bridge CLI for Agent3DOffice — connect your local Claude, Codex, and Gemini sessions to your 3D AI Office with zero cloud server",
+  "keywords": [
+    "ai",
+    "agents",
+    "claude-code",
+    "codex",
+    "gemini",
+    "antigravity",
+    "3d-office",
+    "multi-agent",
+    "scrum"
+  ],
+  "homepage": "https://agent-rooms-cyan.vercel.app",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/TharathDev/ai-rooms.git"
+  },
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "agent3doffice": "./bin/agent3doffice.js"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "dependencies": {
+    "express": "^4.21.1",
+    "ws": "^8.18.0"
+  }
+}

@@ -33,6 +33,8 @@ export function parseBridgeCliArgs(
       noAuth = true;
     } else if (arg === '--open') {
       openBrowser = true;
+    } else if (arg === '--no-open') {
+      openBrowser = false;
     } else if (arg === '--port' && argv[i + 1]) {
       const parsed = Number(argv[++i]);
       if (Number.isFinite(parsed) && parsed > 0) port = parsed;

@@ -15,6 +15,7 @@
     "build": "npm run build:client && npm run build:server",
     "build:client": "vite build",
     "build:server": "tsc -p tsconfig.server.json",
+    "build:cli": "npm run build:server && node scripts/build-cli.mjs",
     "start": "node dist-server/server/index.js",
     "bridge": "node dist-server/server/index.js --bridge",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
