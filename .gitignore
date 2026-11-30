@@ -1,0 +1,16 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+dist-server/
+
+# Runtime state & meeting notes
+data/
+
+# Tooling & OS files
+.vercel/
+.env
+.env.*
+.DS_Store
+*.log

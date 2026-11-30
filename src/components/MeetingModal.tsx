@@ -1,0 +1,930 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Users,
+  Send,
+  Play,
+  LogOut,
+  Sparkles,
+  CheckSquare,
+  Eye,
+  MessageSquareMore,
+  Square,
+  Radio,
+  Plus,
+  X,
+  FileCheck2,
+  ArrowLeft,
+  Volume2,
+  VolumeX,
+  Check,
+} from 'lucide-react';
+import type {
+  AgentProvider,
+  AgentSession,
+  MeetingMode,
+  MeetingRoleSpec,
+  MeetingSession,
+} from '../../shared/types';
+import { PROVIDER_COLORS } from '../scene/roomLayout';
+import { roomApi } from '../api/roomClient';
+import { ModalDialog } from './ModalDialog';
+import { ChatMessageBody } from './ChatMessageBody';
+
+function initialsFor(name: string): string {
+  const parts = name.trim().split(/\s+/);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return name.slice(0, 2).toUpperCase();
+}
+
+interface MeetingModalProps {
+  open: boolean;
+  agents: AgentSession[];
+  meeting: MeetingSession | null;
+  defaultCwd: string;
+  recentWorkspaces: string[];
+  onClose: () => void;
+  onFocusMeetingRoom: () => void;
+  onNotify: (level: 'info' | 'success' | 'warn' | 'error', text: string) => void;
+}
+
+interface RolePresetItem {
+  id: string;
+  role: string;
+  provider: AgentProvider;
+  selected: boolean;
+  custom?: boolean;
+}
+
+const DEFAULT_ROLE_PRESETS: RolePresetItem[] = [
+  { id: 'lead', role: 'Tech Lead', provider: 'gemini', selected: true },
+  { id: 'backend', role: 'Backend', provider: 'claude', selected: true },
+  { id: 'db', role: 'DB Architect', provider: 'codex', selected: true },
+  { id: 'designer', role: 'UI/UX Designer', provider: 'gemini', selected: false },
+  { id: 'frontend', role: 'Frontend', provider: 'claude', selected: false },
+  { id: 'qa', role: 'QA / Security', provider: 'codex', selected: false },
+];
+
+const MODE_OPTIONS: Array<{ id: MeetingMode; label: string }> = [
+  { id: 'planning', label: 'Solution & Planning' },
+  { id: 'review', label: 'Architecture Review' },
+  { id: 'scrum', label: 'Scrum Sync' },
+];
+
+export const MeetingModal: React.FC<MeetingModalProps> = ({
+  open,
+  agents,
+  meeting,
+  defaultCwd,
+  recentWorkspaces,
+  onClose,
+  onFocusMeetingRoom,
+  onNotify,
+}) => {
+  const [mode, setMode] = useState<MeetingMode>('planning');
+  const [topic, setTopic] = useState('');
+  const [agenda, setAgenda] = useState('');
+  const [cwd, setCwd] = useState(defaultCwd);
+  const [roleItems, setRoleItems] = useState<RolePresetItem[]>(DEFAULT_ROLE_PRESETS);
+  const [customRoleInput, setCustomRoleInput] = useState('');
+  const [customRoleProvider, setCustomRoleProvider] = useState<AgentProvider>('claude');
+  const [startDryRun, setStartDryRun] = useState(false);
+  const [topicError, setTopicError] = useState(false);
+  const topicInputRef = useRef<HTMLInputElement>(null);
+
+  // Live meeting chat state
+  const [deliveryMode, setDeliveryMode] = useState<'roundtable' | 'broadcast'>('roundtable');
+  const [directive, setDirective] = useState('');
+  const [dryRun, setDryRun] = useState(false);
+  const [expectReply, setExpectReply] = useState(true);
+  const [createTasks, setCreateTasks] = useState(false);
+  const [busy, setBusy] = useState(false);
+  // Explicit GM wrap-up & conclusion note step
+  const [confirmingEnd, setConfirmingEnd] = useState(false);
+  const [conclusionDraft, setConclusionDraft] = useState('');
+  const [loadingDraft, setLoadingDraft] = useState(false);
+  const [ending, setEnding] = useState(false);
+  const feedEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!meeting?.active) {
+      setConfirmingEnd(false);
+      setConclusionDraft('');
+    }
+  }, [meeting?.active]);
+
+  useEffect(() => {
+    if (open && !cwd) {
+      setCwd(defaultCwd);
+    }
+  }, [open, defaultCwd, cwd]);
+
+  useEffect(() => {
+    feedEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [meeting?.messages.length]);
+
+  const selectedRoles = roleItems.filter((r) => r.selected);
+
+  const toggleRole = (id: string) => {
+    setRoleItems((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, selected: !item.selected } : item))
+    );
+  };
+
+  const changeRoleProvider = (id: string, provider: AgentProvider) => {
+    setRoleItems((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, provider } : item))
+    );
+  };
+
+  const removeCustomRole = (id: string) => {
+    setRoleItems((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  const addCustomRole = () => {
+    const clean = customRoleInput.trim();
+    if (!clean) return;
+    setRoleItems((prev) => [
+      ...prev,
+      {
+        id: `custom-${Date.now()}`,
+        role: clean,
+        provider: customRoleProvider,
+        selected: true,
+        custom: true,
+      },
+    ]);
+    setCustomRoleInput('');
+  };
+
+  const handleStart = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (selectedRoles.length === 0) {
+      onNotify('warn', 'Pick at least one specialist role for the meeting.');
+      return;
+    }
+    if (!topic.trim()) {
+      setTopicError(true);
+      topicInputRef.current?.focus();
+      onNotify('warn', 'Enter a Task / Discussion Topic first to start the meeting.');
+      return;
+    }
+    setTopicError(false);
+    setBusy(true);
+    try {
+      const roles: MeetingRoleSpec[] = selectedRoles.map((r) => ({
+        role: r.role,
+        provider: r.provider,
+      }));
+      await roomApi.startMeeting({
+        mode,
+        topic: topic.trim(),
+        agenda: agenda.trim(),
+        cwd: cwd.trim() || defaultCwd,
+        roles,
+        autoStartRound: true,
+        dryRun: startDryRun,
+      });
+      setDryRun(startDryRun);
+      onFocusMeetingRoom();
+      onNotify(
+        'success',
+        `Started fresh meeting with ${roles.length} role specialist${roles.length === 1 ? '' : 's'} — desk sessions untouched!`
+      );
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Failed to start meeting');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+
+  const insertMention = (name: string) => {
+    setDirective((prev) => {
+      const token = `@${name} `;
+      if (prev.includes(`@${name}`)) return prev;
+      return prev ? `${prev.trimEnd()} ${token}` : token;
+    });
+    composerRef.current?.focus();
+  };
+
+  const handleToggleMute = async (agentId: string) => {
+    try {
+      await roomApi.toggleMute(agentId);
+    } catch {
+      onNotify('error', 'Could not update mute state');
+    }
+  };
+
+  const handleSendMeeting = async (e: React.FormEvent, roundsOverride?: number) => {
+    e.preventDefault();
+    if (busy || !meeting?.active) return;
+
+    if (deliveryMode === 'roundtable') {
+      setBusy(true);
+      try {
+        const res = await roomApi.startRoundtable({
+          message: directive.trim() || undefined,
+          targetIds: meeting.participantIds,
+          rounds: roundsOverride ?? 1,
+          dryRun,
+          createTasks,
+        });
+        onNotify(res.ok ? 'success' : 'warn', res.detail);
+        setDirective('');
+      } catch (err) {
+        onNotify('error', err instanceof Error ? err.message : 'Roundtable failed');
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
+    if (!directive.trim()) return;
+    setBusy(true);
+    try {
+      const res = await roomApi.broadcastMeeting({
+        message: directive.trim(),
+        targetIds: meeting.participantIds,
+        dryRun,
+        expectReply,
+        createTasks,
+      });
+      const okCount = res.dispatches.filter((d) => d.ok).length;
+      onNotify(
+        okCount === res.dispatches.length ? 'success' : 'warn',
+        `${dryRun ? 'Previewed' : 'Sent'} to ${okCount}/${res.dispatches.length} specialists`
+      );
+      setDirective('');
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Broadcast failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleStopRound = async () => {
+    await roomApi.stopRoundtable();
+    onNotify('info', 'Roundtable paused.');
+  };
+
+  const handleOpenEndFlow = async () => {
+    setConfirmingEnd(true);
+    setLoadingDraft(true);
+    try {
+      const res = await roomApi.getConclusionDraft();
+      setConclusionDraft(res.draft || '');
+    } catch {
+      setConclusionDraft(`Topic: ${meeting?.topic || 'Meeting'}\n\nConclusion:\n- `);
+    } finally {
+      setLoadingDraft(false);
+    }
+  };
+
+  const handleConfirmEnd = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (ending) return;
+    setEnding(true);
+    try {
+      const res = await roomApi.endMeeting(conclusionDraft.trim() || undefined);
+      const savedFile = res.meeting?.noteFilePath?.split('/').pop();
+      onNotify(
+        'success',
+        savedFile
+          ? `Meeting marked ended & note saved (${savedFile})`
+          : 'Meeting marked ended & conclusion saved to Notes.'
+      );
+      setConfirmingEnd(false);
+      setConclusionDraft('');
+      onClose();
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Failed to end meeting');
+    } finally {
+      setEnding(false);
+    }
+  };
+
+  // Show only seated specialists in the live meeting sidebar
+  const seatedAgents = meeting?.active
+    ? meeting.participantIds
+        .map((id) => agents.find((a) => a.id === id))
+        .filter((a): a is AgentSession => Boolean(a))
+    : [];
+
+  const shortMeetingDir = meeting?.cwd
+    ? meeting.cwd.replace(/^\/Users\/[^/]+/, '~')
+    : undefined;
+
+  return (
+    <ModalDialog
+      open={open}
+      wide
+      title={meeting?.active ? `Meeting Chat: ${meeting.topic}` : 'Start a Role-Based Team Meeting'}
+      subtitle={
+        meeting?.active
+          ? `${shortMeetingDir ? `Dir: ${shortMeetingDir} • ` : ''}GM (You) + ${
+              seatedAgents.length
+            } dedicated specialist${seatedAgents.length === 1 ? '' : 's'} (desk sessions untouched)`
+          : 'Choose specialist roles, pick the project directory, and give them a task — fresh isolated sessions join you in the Meeting Room'
+      }
+      onClose={onClose}
+    >
+      {!meeting?.active ? (
+        <form onSubmit={handleStart} className="meeting-setup-form">
+          {/* 1. Role Squad Picker */}
+          <div className="role-picker-block">
+            <div className="picker-header">
+              <span>1. Choose Roles for This Meeting ({selectedRoles.length} selected)</span>
+              <span className="muted-inline">Fresh sessions · Desk agents stay working</span>
+            </div>
+
+            <div className="role-grid">
+              {roleItems.map((item) => {
+                const palette = PROVIDER_COLORS[item.provider];
+                return (
+                  <div
+                    key={item.id}
+                    className={`role-tile ${item.selected ? 'is-selected' : ''}`}
+                    style={item.selected ? { borderColor: palette.primary } : undefined}
+                  >
+                    <label className="role-tile-check">
+                      <input
+                        type="checkbox"
+                        checked={item.selected}
+                        onChange={() => toggleRole(item.id)}
+                      />
+                      <strong>{item.role}</strong>
+                    </label>
+                    <div className="role-tile-controls">
+                      <select
+                        className="role-provider-select"
+                        aria-label={`Engine for ${item.role}`}
+                        value={item.provider}
+                        onChange={(e) =>
+                          changeRoleProvider(item.id, e.target.value as AgentProvider)
+                        }
+                      >
+                        <option value="claude">Claude</option>
+                        <option value="codex">Codex</option>
+                        <option value="gemini">Gemini</option>
+                      </select>
+                      {item.custom && (
+                        <button
+                          type="button"
+                          className="icon-btn-sm"
+                          title="Remove custom role"
+                          onClick={() => removeCustomRole(item.id)}
+                        >
+                          <X size={12} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Add Custom Role Row */}
+            <div className="custom-role-bar">
+              <input
+                type="text"
+                value={customRoleInput}
+                onChange={(e) => setCustomRoleInput(e.target.value)}
+                placeholder="Add custom role (e.g. Mobile Lead, DevOps, Product Manager)..."
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    addCustomRole();
+                  }
+                }}
+              />
+              <select
+                value={customRoleProvider}
+                onChange={(e) => setCustomRoleProvider(e.target.value as AgentProvider)}
+              >
+                <option value="claude">Claude</option>
+                <option value="codex">Codex</option>
+                <option value="gemini">Gemini</option>
+              </select>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={addCustomRole}
+                disabled={!customRoleInput.trim()}
+              >
+                <Plus size={13} /> Add Role
+              </button>
+            </div>
+          </div>
+
+          {/* 2. Task / Topic */}
+          <div className="two-col">
+            <label className="field">
+              <span>2. Task / Discussion Topic {topicError && <em className="field-err">Required</em>}</span>
+              <input
+                ref={topicInputRef}
+                type="text"
+                className={topicError ? 'input-error' : undefined}
+                value={topic}
+                onChange={(e) => {
+                  setTopic(e.target.value);
+                  if (topicError && e.target.value.trim()) setTopicError(false);
+                }}
+                placeholder="e.g. Design multi-tenant RBAC schema & API migration"
+                autoFocus
+              />
+            </label>
+            <label className="field">
+              <span>Meeting Style</span>
+              <div className="mode-pills">
+                {MODE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={`mode-pill ${mode === opt.id ? 'is-active' : ''}`}
+                    onClick={() => setMode(opt.id)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </label>
+          </div>
+
+          <label className="field">
+            <span>Task Details / Requirements (optional)</span>
+            <textarea
+              rows={2}
+              value={agenda}
+              onChange={(e) => setAgenda(e.target.value)}
+              placeholder="Constraints, files to reference, performance goals, or questions for the specialists..."
+            />
+          </label>
+
+          {/* 3. Project Folder */}
+          <div className="field">
+            <span>3. Project Workspace Folder (read-only context for specialists)</span>
+            <input
+              type="text"
+              value={cwd}
+              onChange={(e) => setCwd(e.target.value)}
+              placeholder="/path/to/repo"
+            />
+            {recentWorkspaces.length > 0 && (
+              <div className="quick-prompts">
+                {recentWorkspaces.slice(0, 5).map((dir) => {
+                  const label = dir.split('/').filter(Boolean).pop() || dir;
+                  return (
+                    <button
+                      key={dir}
+                      type="button"
+                      className="chip"
+                      title={dir}
+                      onClick={() => setCwd(dir)}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="modal-footer modal-footer-split">
+            <label className="checkbox-inline">
+              <input
+                type="checkbox"
+                checked={startDryRun}
+                onChange={(e) => setStartDryRun(e.target.checked)}
+              />
+              <span>Dry-run preview (don’t invoke live models yet)</span>
+            </label>
+            <div className="footer-btn-group">
+              <button type="button" className="btn btn-secondary" onClick={onClose}>
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={busy || selectedRoles.length === 0}
+              >
+                <Play size={14} />
+                {busy
+                  ? 'Starting…'
+                  : startDryRun
+                    ? `Preview Meeting (${selectedRoles.length} roles)`
+                    : `Start Live Meeting (${selectedRoles.length} roles)`}
+              </button>
+            </div>
+          </div>
+        </form>
+      ) : (
+        <div className="live-meeting-layout">
+          {/* Seated Squad Sidebar */}
+          <div className="meeting-sidebar">
+            <div className="meeting-sidebar-head">
+              <strong>
+                <Users size={14} /> Table ({seatedAgents.length + 1})
+              </strong>
+              {!confirmingEnd && (
+                <button
+                  type="button"
+                  className="btn btn-danger btn-xs"
+                  title="Mark this meeting as ended and record its conclusion note"
+                  onClick={handleOpenEndFlow}
+                >
+                  <LogOut size={12} /> Mark Ended
+                </button>
+              )}
+            </div>
+            <div className="meeting-roster scroller">
+              <div className="seated-item is-seated is-gm-row">
+                <span className="dot" style={{ background: '#eab308', marginTop: 4 }} />
+                <div className="seated-info">
+                  <span className="seated-name">GM (You)</span>
+                  <span className="seated-sub" style={{ color: '#eab308' }}>
+                    Meeting Host · Lead
+                  </span>
+                </div>
+              </div>
+              {seatedAgents.map((a) => {
+                const speaking = meeting.activeSpeakerId === a.id;
+                const muted = Boolean(meeting.mutedIds?.includes(a.id));
+                const palette = PROVIDER_COLORS[a.provider];
+                const roleLabel = meeting.roleAssignments?.[a.id] || a.role;
+                return (
+                  <div
+                    key={a.id}
+                    className={`seated-item is-seated ${speaking ? 'is-speaking' : ''} ${
+                      muted ? 'is-muted' : ''
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      className="seated-click-area"
+                      title={`Click to @mention ${a.name}`}
+                      onClick={() => insertMention(a.name)}
+                    >
+                      <span
+                        className="chat-avatar-sm"
+                        style={{ background: palette.dark, color: palette.primary, borderColor: palette.primary }}
+                      >
+                        {initialsFor(a.name)}
+                      </span>
+                      <div className="seated-info">
+                        <span className="seated-name">
+                          {a.name}
+                          {speaking && <em className="speaking-tag"> typing…</em>}
+                        </span>
+                        <span className="seated-sub" style={{ color: palette.primary }}>
+                          {roleLabel} · {palette.label}
+                        </span>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn-sm mute-btn"
+                      title={muted ? `Unmute ${a.name}` : `Mute ${a.name} (listen only)`}
+                      aria-label={muted ? `Unmute ${a.name}` : `Mute ${a.name}`}
+                      onClick={() => handleToggleMute(a.id)}
+                    >
+                      {muted ? <VolumeX size={12} /> : <Volume2 size={12} />}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Live Shared Chat Thread OR Explicit End & Conclusion Record Panel */}
+          <div className="meeting-main">
+            {confirmingEnd ? (
+              <form onSubmit={handleConfirmEnd} className="conclusion-panel">
+                <div className="conclusion-head">
+                  <div>
+                    <strong>Mark Meeting as Ended &amp; Save Conclusion Record</strong>
+                    <p>
+                      Review or edit the conclusion summary below. Until you confirm, this meeting
+                      stays active and no new meeting can be started.
+                    </p>
+                  </div>
+                </div>
+                <label className="field">
+                  <span>Meeting Conclusion / Summary Note</span>
+                  <textarea
+                    rows={12}
+                    value={loadingDraft ? 'Generating conclusion summary from discussion…' : conclusionDraft}
+                    onChange={(e) => setConclusionDraft(e.target.value)}
+                    disabled={loadingDraft || ending}
+                    placeholder="Summarize the agreed solution, decisions, and next steps..."
+                    autoFocus
+                  />
+                </label>
+                <div className="modal-footer modal-footer-split">
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => setConfirmingEnd(false)}
+                    disabled={ending}
+                  >
+                    <ArrowLeft size={14} /> Back to Meeting Chat
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={loadingDraft || ending}
+                  >
+                    <FileCheck2 size={14} />
+                    {ending ? 'Saving Note…' : 'Mark Ended & Save Note'}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <>
+                {(meeting.roundtableRunning || (meeting.pendingReplies && meeting.pendingReplies.length > 0)) && (
+                  <div className="roundtable-banner">
+                    <div className="roundtable-banner-left">
+                      <Radio size={13} className="text-ok" />
+                      <span>
+                        {meeting.roundtableRunning
+                          ? `Round #${meeting.roundCount || 1} live — ${
+                              meeting.pendingReplies?.[0]?.agentName || 'specialist'
+                            } is writing a reply…`
+                          : `Watching replies from: ${meeting.pendingReplies
+                              ?.map((p) => p.agentName)
+                              .join(', ')}`}
+                      </span>
+                    </div>
+                    {meeting.roundtableRunning && (
+                      <button
+                        type="button"
+                        className="btn btn-warn btn-xs"
+                        onClick={handleStopRound}
+                      >
+                        <Square size={11} /> Stop
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                <div className="claw-chat-feed scroller">
+                  {meeting.messages.map((msg) => {
+                    const isSystem = msg.senderId === 'system';
+                    const isUser = msg.senderId === 'user';
+                    const isPass = msg.kind === 'pass';
+                    const palette = msg.provider ? PROVIDER_COLORS[msg.provider] : null;
+                    const knownNames = seatedAgents.map((a) => a.name);
+
+                    if (isSystem) {
+                      return (
+                        <div key={msg.id} className="chat-system-divider">
+                          <span>{msg.content}</span>
+                        </div>
+                      );
+                    }
+
+                    if (isPass) {
+                      return (
+                        <div key={msg.id} className="chat-pass-row">
+                          <Check size={12} />
+                          <strong>{msg.senderName}</strong>
+                          {msg.role && <span className="muted-inline">({msg.role})</span>}
+                          <span>agreed &amp; passed</span>
+                          <time>{new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <article
+                        key={msg.id}
+                        className={`claw-msg ${isUser ? 'is-gm' : 'is-agent'}`}
+                      >
+                        <div
+                          className="chat-avatar"
+                          style={
+                            isUser
+                              ? { background: '#2b2412', color: '#eab308', borderColor: '#eab308' }
+                              : palette
+                                ? { background: palette.dark, color: palette.primary, borderColor: palette.primary }
+                                : undefined
+                          }
+                        >
+                          {isUser ? 'GM' : initialsFor(msg.senderName)}
+                        </div>
+                        <div className="claw-msg-content">
+                          <div className="claw-msg-head">
+                            <strong className="claw-author">{msg.senderName}</strong>
+                            {msg.role && <span className="claw-role-tag">{msg.role}</span>}
+                            {palette && (
+                              <span className="claw-engine-tag" style={{ color: palette.primary }}>
+                                {palette.label}
+                              </span>
+                            )}
+                            {msg.round && <span className="claw-round-tag">R{msg.round}</span>}
+                            {msg.deliveryStatus === 'dry_run' && (
+                              <span className="pill mini muted-pill">dry-run</span>
+                            )}
+                            <time className="claw-time">
+                              {new Date(msg.timestamp).toLocaleTimeString([], {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </time>
+                          </div>
+                          <ChatMessageBody
+                            text={msg.content}
+                            mentionNames={knownNames}
+                            onClickMention={insertMention}
+                          />
+                        </div>
+                      </article>
+                    );
+                  })}
+
+                  {/* Live ClawChat-style typing indicator bubble */}
+                  {meeting.activeSpeakerId && (() => {
+                    const speaker = seatedAgents.find((a) => a.id === meeting.activeSpeakerId);
+                    if (!speaker) return null;
+                    const pal = PROVIDER_COLORS[speaker.provider];
+                    const rLabel = meeting.roleAssignments?.[speaker.id] || speaker.role;
+                    return (
+                      <div className="claw-typing-row">
+                        <div
+                          className="chat-avatar"
+                          style={{ background: pal.dark, color: pal.primary, borderColor: pal.primary }}
+                        >
+                          {initialsFor(speaker.name)}
+                        </div>
+                        <div className="typing-bubble">
+                          <strong>{speaker.name}</strong>
+                          <span className="claw-role-tag">{rLabel}</span>
+                          <span className="typing-dots" aria-label="typing">
+                            <i />
+                            <i />
+                            <i />
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })()}
+                  <div ref={feedEndRef} />
+                </div>
+
+                <form onSubmit={(e) => handleSendMeeting(e)} className="meeting-composer">
+                  {/* @Mention quick-insert bar + Delivery Mode */}
+                  <div className="delivery-switch-row">
+                    <div className="mention-bar">
+                      <span className="mention-bar-label">Mention:</span>
+                      {seatedAgents.map((a) => (
+                        <button
+                          key={a.id}
+                          type="button"
+                          className="mention-quick-btn"
+                          onClick={() => insertMention(a.name)}
+                        >
+                          @{a.name}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="delivery-switch" role="group" aria-label="Chat flow mode">
+                      <button
+                        type="button"
+                        className={`delivery-tab ${deliveryMode === 'roundtable' ? 'is-active' : ''}`}
+                        onClick={() => setDeliveryMode('roundtable')}
+                      >
+                        <MessageSquareMore size={12} /> Debate
+                      </button>
+                      <button
+                        type="button"
+                        className={`delivery-tab ${deliveryMode === 'broadcast' ? 'is-active' : ''}`}
+                        onClick={() => setDeliveryMode('broadcast')}
+                      >
+                        <Send size={12} /> All at Once
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="quick-prompts">
+                    <button
+                      type="button"
+                      className="chip"
+                      onClick={() =>
+                        setDirective(
+                          'Critique each other’s proposals above — @mention teammates to correct any flaws, missing edge cases, or schema/API mismatches.'
+                        )
+                      }
+                    >
+                      <Sparkles size={12} /> Critique &amp; Correct
+                    </button>
+                    <button
+                      type="button"
+                      className="chip"
+                      onClick={() =>
+                        setDirective(
+                          'Converge on one final solution and list the exact files, schema/API contract, and implementation order.'
+                        )
+                      }
+                    >
+                      <CheckSquare size={12} /> Converge Final Plan
+                    </button>
+                  </div>
+
+                  <textarea
+                    ref={composerRef}
+                    rows={2}
+                    value={directive}
+                    onChange={(e) => setDirective(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        void handleSendMeeting(e);
+                      }
+                    }}
+                    placeholder={
+                      deliveryMode === 'roundtable'
+                        ? 'Message the room, @Name a specialist directly, or press Enter for next debate round (Shift+Enter for newline)…'
+                        : 'Ask all specialists at once (Enter to send)…'
+                    }
+                  />
+                  <div className="composer-bar">
+                    <div className="composer-flags">
+                      <label className="checkbox-inline">
+                        <input
+                          type="checkbox"
+                          checked={dryRun}
+                          onChange={(e) => setDryRun(e.target.checked)}
+                        />
+                        <span>Dry-run</span>
+                      </label>
+                      {deliveryMode === 'broadcast' && (
+                        <label className="checkbox-inline">
+                          <input
+                            type="checkbox"
+                            checked={expectReply}
+                            onChange={(e) => setExpectReply(e.target.checked)}
+                          />
+                          <span>Watch replies</span>
+                        </label>
+                      )}
+                      <label className="checkbox-inline">
+                        <input
+                          type="checkbox"
+                          checked={createTasks}
+                          onChange={(e) => setCreateTasks(e.target.checked)}
+                        />
+                        <span>Save to Tasks</span>
+                      </label>
+                    </div>
+                    <div className="footer-btn-group">
+                      {deliveryMode === 'roundtable' && !dryRun && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={busy || Boolean(meeting.roundtableRunning) || seatedAgents.length === 0}
+                          title="Run 2 consecutive rounds: Propose then Cross-Critique & Correct"
+                          onClick={(e) => void handleSendMeeting(e, 2)}
+                        >
+                          2-Round Debate
+                        </button>
+                      )}
+                      <button
+                        type="submit"
+                        className="btn btn-primary"
+                        disabled={
+                          busy ||
+                          Boolean(meeting.roundtableRunning) ||
+                          seatedAgents.length === 0 ||
+                          (deliveryMode === 'broadcast' && !directive.trim())
+                        }
+                      >
+                        {dryRun ? (
+                          <Eye size={14} />
+                        ) : deliveryMode === 'roundtable' ? (
+                          <MessageSquareMore size={14} />
+                        ) : (
+                          <Send size={14} />
+                        )}
+                        {busy
+                          ? 'Running…'
+                          : deliveryMode === 'roundtable'
+                            ? dryRun
+                              ? `Preview Round (${seatedAgents.length})`
+                              : directive.trim()
+                                ? 'Send'
+                                : 'Next Round'
+                            : dryRun
+                              ? `Dry-Run (${seatedAgents.length})`
+                              : `Ask All (${seatedAgents.length})`}
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </ModalDialog>
+  );
+};

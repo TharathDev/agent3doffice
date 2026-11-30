@@ -1,0 +1,438 @@
+#!/usr/bin/env node
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+import express from 'express';
+import { WebSocketServer, WebSocket } from 'ws';
+import type {
+  DispatchRequest,
+  MeetingMode,
+  MeetingRoleSpec,
+  ServerWsEvent,
+  SpawnAgentRequest,
+  TaskStatus,
+} from '../shared/types.js';
+import {
+  buildPairedUiUrl,
+  isAllowedBridgeOrigin,
+  isAuthorizedBridgeRequest,
+  parseBridgeCliArgs,
+} from './bridgeAuth.js';
+import { MeetingAlreadyActiveError, RoomStore } from './scrum/roomStore.js';
+
+const cli = parseBridgeCliArgs(process.argv.slice(2), process.env);
+const PORT = cli.port;
+const POLL_INTERVAL_MS = Number(process.env.POLL_INTERVAL_MS || 2500);
+
+const app = express();
+
+// Strict CORS + Chrome Private Network Access (PNA) headers so a Vercel HTTPS frontend
+// can securely talk directly to http://127.0.0.1:4310 with zero cloud server in between.
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin && isAllowedBridgeOrigin(origin, cli.extraOrigins)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    if (req.headers['access-control-request-private-network'] === 'true') {
+      res.setHeader('Access-Control-Allow-Private-Network', 'true');
+    }
+  }
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
+  next();
+});
+
+app.use(express.json({ limit: '1mb' }));
+
+const store = new RoomStore();
+
+// Lightweight public health probe (exposes no session or path data when token auth is enabled)
+app.get('/api/health', (req, res) => {
+  const authorized = isAuthorizedBridgeRequest(cli.token, req);
+  if (cli.token && !authorized) {
+    res.json({
+      ok: true,
+      bridgeMode: cli.bridgeMode,
+      requiresToken: true,
+      authorized: false,
+    });
+    return;
+  }
+  const snap = store.getSnapshot();
+  res.json({
+    ok: true,
+    bridgeMode: cli.bridgeMode,
+    requiresToken: Boolean(cli.token),
+    authorized: true,
+    cwd: process.cwd(),
+    agents: snap.agents.length,
+    health: snap.health,
+  });
+});
+
+// Enforce pairing token auth on all other /api/* endpoints when enabled
+app.use('/api', (req, res, next) => {
+  if (!isAuthorizedBridgeRequest(cli.token, req)) {
+    res.status(401).json({
+      ok: false,
+      code: 'bridge_unauthorized',
+      detail: 'Valid local bridge pairing token is required.',
+    });
+    return;
+  }
+  next();
+});
+
+// REST Endpoints
+
+app.get('/api/snapshot', (_req, res) => {
+  res.json(store.getSnapshot());
+});
+
+app.post('/api/refresh', async (_req, res) => {
+  const snap = await store.refreshDiscovery();
+  res.json(snap);
+});
+
+app.post('/api/agents/dispatch', async (req, res) => {
+  const body = req.body as Partial<DispatchRequest>;
+  if (!body.agentId || !body.message?.trim()) {
+    res.status(400).json({ ok: false, detail: 'agentId and message are required' });
+    return;
+  }
+  const result = await store.dispatchMessage({
+    agentId: body.agentId,
+    message: body.message.trim(),
+    dryRun: Boolean(body.dryRun),
+    expectReply: body.expectReply,
+    waitSeconds: body.waitSeconds,
+  });
+  res.json(result);
+});
+
+app.post('/api/agents/spawn', async (req, res) => {
+  const body = req.body as Partial<SpawnAgentRequest>;
+  if (!body.provider) {
+    res.status(400).json({ ok: false, detail: 'provider is required' });
+    return;
+  }
+  const launchMode = body.launchMode || 'managed';
+  if (launchMode === 'terminal') {
+    const out = await store.launchTerminalSession({
+      provider: body.provider,
+      name: body.name || '',
+      role: body.role || 'Engineer',
+      cwd: body.cwd || process.cwd(),
+      prompt: (body.prompt || '').trim(),
+      model: body.model,
+      launchMode: 'terminal',
+    });
+    res.status(out.ok ? 201 : 400).json(out);
+    return;
+  }
+  if (!body.prompt?.trim()) {
+    res.status(400).json({ ok: false, detail: 'prompt is required for managed sessions' });
+    return;
+  }
+  const agent = store.spawnManagedAgent({
+    provider: body.provider,
+    name: body.name || `${body.provider}-agent`,
+    role: body.role || 'Specialist',
+    cwd: body.cwd || process.cwd(),
+    prompt: body.prompt.trim(),
+    model: body.model,
+    launchMode: 'managed',
+  });
+  res.status(201).json({ ok: true, agent });
+});
+
+app.patch('/api/agents/:id', (req, res) => {
+  const body = req.body as { name?: string; role?: string };
+  const agentId = decodeURIComponent(req.params.id);
+  const updated = store.renameAgent(agentId, body.name ?? '', body.role);
+  res.json({ ok: true, agent: updated });
+});
+
+app.post('/api/agents/:id/stop', (req, res) => {
+  const ok = store.stopManagedAgent(decodeURIComponent(req.params.id));
+  res.json({ ok });
+});
+
+app.delete('/api/agents/:id', (req, res) => {
+  const ok = store.removeManagedAgent(decodeURIComponent(req.params.id));
+  res.json({ ok });
+});
+
+// Meeting Room & Scrum API
+app.post('/api/meeting/start', (req, res) => {
+  const body = req.body as {
+    mode?: MeetingMode;
+    topic?: string;
+    agenda?: string;
+    cwd?: string;
+    roles?: MeetingRoleSpec[];
+    participantIds?: string[];
+    roleAssignments?: Record<string, string>;
+    autoStartRound?: boolean;
+    dryRun?: boolean;
+  };
+  try {
+    const meeting = store.startMeeting({
+      mode: body.mode || 'planning',
+      topic: body.topic || 'Engineering Solution Meeting',
+      agenda: body.agenda || '',
+      cwd: body.cwd,
+      roles: Array.isArray(body.roles) ? body.roles : undefined,
+      participantIds: Array.isArray(body.participantIds) ? body.participantIds : [],
+      roleAssignments: body.roleAssignments || {},
+      autoStartRound: body.autoStartRound,
+      dryRun: Boolean(body.dryRun),
+    });
+    res.json({ ok: true, meeting });
+  } catch (err) {
+    if (err instanceof MeetingAlreadyActiveError) {
+      res.status(409).json({ ok: false, code: 'meeting_already_active', detail: err.message });
+      return;
+    }
+    res.status(400).json({
+      ok: false,
+      detail: err instanceof Error ? err.message : 'Failed to start meeting',
+    });
+  }
+});
+
+app.get('/api/meeting/conclusion-draft', (_req, res) => {
+  res.json({ ok: true, draft: store.generateMeetingConclusionDraft() });
+});
+
+app.patch('/api/meeting/participants', (req, res) => {
+  const body = req.body as { participantIds?: string[] };
+  const meeting = store.updateMeetingParticipants(
+    Array.isArray(body.participantIds) ? body.participantIds : []
+  );
+  if (!meeting) {
+    res.status(404).json({ ok: false, detail: 'No active meeting' });
+    return;
+  }
+  res.json({ ok: true, meeting });
+});
+
+app.post('/api/meeting/broadcast', async (req, res) => {
+  const body = req.body as {
+    message?: string;
+    targetIds?: string[];
+    dryRun?: boolean;
+    expectReply?: boolean;
+    createTasks?: boolean;
+  };
+  if (!body.message?.trim()) {
+    res.status(400).json({ ok: false, detail: 'message is required' });
+    return;
+  }
+  try {
+    const out = await store.broadcastToMeeting({
+      message: body.message.trim(),
+      targetIds: body.targetIds,
+      dryRun: Boolean(body.dryRun),
+      expectReply: Boolean(body.expectReply),
+      createTasks: Boolean(body.createTasks),
+    });
+    res.json({ ok: true, ...out });
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      detail: err instanceof Error ? err.message : 'Broadcast failed',
+    });
+  }
+});
+
+app.post('/api/meeting/roundtable', async (req, res) => {
+  const body = req.body as {
+    message?: string;
+    targetIds?: string[];
+    rounds?: number;
+    dryRun?: boolean;
+    createTasks?: boolean;
+    perSpeakerTimeoutSec?: number;
+  };
+  try {
+    const out = await store.startMeetingRoundtable({
+      message: body.message,
+      targetIds: body.targetIds,
+      rounds: body.rounds,
+      dryRun: Boolean(body.dryRun),
+      createTasks: Boolean(body.createTasks),
+      perSpeakerTimeoutSec: body.perSpeakerTimeoutSec,
+    });
+    res.json(out);
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      detail: err instanceof Error ? err.message : 'Roundtable failed',
+    });
+  }
+});
+
+app.post('/api/meeting/mute/:id', (req, res) => {
+  const meeting = store.toggleMuteParticipant(decodeURIComponent(req.params.id));
+  if (!meeting) {
+    res.status(404).json({ ok: false, detail: 'No active meeting' });
+    return;
+  }
+  res.json({ ok: true, meeting });
+});
+
+app.post('/api/meeting/roundtable/stop', (_req, res) => {
+  const stopped = store.stopMeetingRoundtable();
+  res.json({ ok: true, stopped });
+});
+
+app.post('/api/meeting/end', (req, res) => {
+  const body = (req.body || {}) as { conclusion?: string };
+  const ended = store.endMeeting({ conclusion: body.conclusion });
+  res.json({ ok: true, meeting: ended });
+});
+
+// Sprint Tasks API
+app.post('/api/tasks', (req, res) => {
+  const body = req.body as {
+    title?: string;
+    description?: string;
+    assigneeId?: string;
+    priority?: 'low' | 'medium' | 'high';
+    status?: TaskStatus;
+  };
+  if (!body.title?.trim()) {
+    res.status(400).json({ ok: false, detail: 'title is required' });
+    return;
+  }
+  const task = store.createTask({
+    title: body.title,
+    description: body.description,
+    assigneeId: body.assigneeId,
+    priority: body.priority,
+    status: body.status,
+  });
+  res.status(201).json({ ok: true, task });
+});
+
+app.patch('/api/tasks/:id', (req, res) => {
+  const updated = store.updateTask(req.params.id, req.body || {});
+  if (!updated) {
+    res.status(404).json({ ok: false, detail: 'Task not found' });
+    return;
+  }
+  res.json({ ok: true, task: updated });
+});
+
+app.delete('/api/tasks/:id', (req, res) => {
+  const ok = store.deleteTask(req.params.id);
+  res.json({ ok });
+});
+
+// Serve built frontend if present
+const distDir = path.resolve(process.cwd(), 'dist');
+if (fs.existsSync(distDir)) {
+  app.use(express.static(distDir));
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api') || req.path.startsWith('/ws')) {
+      next();
+      return;
+    }
+    res.sendFile(path.join(distDir, 'index.html'));
+  });
+}
+
+const server = http.createServer(app);
+const wss = new WebSocketServer({
+  server,
+  path: '/ws',
+  verifyClient: (info, done) => {
+    const origin = info.origin || info.req.headers.origin;
+    if (!isAllowedBridgeOrigin(origin, cli.extraOrigins)) {
+      done(false, 403, 'Origin not allowed');
+      return;
+    }
+    if (!isAuthorizedBridgeRequest(cli.token, info.req)) {
+      done(false, 401, 'Unauthorized bridge token');
+      return;
+    }
+    done(true);
+  },
+});
+
+function broadcastWs(event: ServerWsEvent) {
+  const payload = JSON.stringify(event);
+  for (const client of wss.clients) {
+    if (client.readyState === WebSocket.OPEN) {
+      client.send(payload);
+    }
+  }
+}
+
+store.subscribe((snapshot) => {
+  broadcastWs({ type: 'snapshot', payload: snapshot });
+});
+
+store.subscribeMeetingMessages((msg) => {
+  broadcastWs({ type: 'meeting:message', payload: msg });
+});
+
+wss.on('connection', (ws) => {
+  const initEvent: ServerWsEvent = {
+    type: 'snapshot',
+    payload: store.getSnapshot(),
+  };
+  ws.send(JSON.stringify(initEvent));
+});
+
+// Initial discovery + continuous polling
+store.refreshDiscovery().catch((err) => {
+  console.error('[discovery] initial scan error:', err);
+});
+
+const timer = setInterval(() => {
+  store.refreshDiscovery().catch(() => {
+    // non-fatal poll failure
+  });
+}, POLL_INTERVAL_MS);
+
+function openUrlInBrowser(targetUrl: string) {
+  const cmd =
+    process.platform === 'darwin'
+      ? 'open'
+      : process.platform === 'win32'
+        ? 'cmd'
+        : 'xdg-open';
+  const args = process.platform === 'win32' ? ['/c', 'start', '', targetUrl] : [targetUrl];
+  execFile(cmd, args, () => {
+    // ignore open failure in headless environments
+  });
+}
+
+server.listen(PORT, '127.0.0.1', () => {
+  const localUrl = `http://127.0.0.1:${PORT}`;
+  console.log(`[agent-rooms] API & WebSocket server listening on ${localUrl}`);
+  if (cli.token) {
+    console.log(`[agent-rooms] Bridge pairing token: ${cli.token}`);
+  }
+  if (cli.uiUrl) {
+    const paired = buildPairedUiUrl(cli.uiUrl, localUrl, cli.token);
+    console.log(`[agent-rooms] Paired hosted UI URL:\n  ${paired}`);
+    if (cli.openBrowser) {
+      openUrlInBrowser(paired);
+    }
+  } else if (cli.openBrowser) {
+    openUrlInBrowser(localUrl);
+  }
+});
+
+process.on('SIGINT', () => {
+  clearInterval(timer);
+  server.close(() => process.exit(0));
+});

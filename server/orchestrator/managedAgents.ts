@@ -1,0 +1,511 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { spawn, type ChildProcess } from 'node:child_process';
+import type {
+  ActivityEntry,
+  AgentSession,
+  DispatchResult,
+  SpawnAgentRequest,
+} from '../../shared/types.js';
+import { repoNameFromPath, truncate } from '../discovery/helpers.js';
+import { getClaudeBin } from '../discovery/claudeAdapter.js';
+import { getCodexCliBin } from '../discovery/codexAdapter.js';
+import { getAgyBin } from '../discovery/geminiAdapter.js';
+
+interface ManagedRecord {
+  session: AgentSession;
+  proc: ChildProcess | null;
+  lastOutput: string;
+  /** External CLI session/thread ID for multi-turn resume */
+  cliSessionId?: string;
+  turnCount: number;
+  turnWaiters: Array<(res: DispatchResult) => void>;
+}
+
+export class ManagedAgentPool {
+  private records = new Map<string, ManagedRecord>();
+  private onActivity?: (agentId: string, entry: ActivityEntry) => void;
+  private onChange?: () => void;
+
+  constructor(opts?: {
+    onActivity?: (agentId: string, entry: ActivityEntry) => void;
+    onChange?: () => void;
+  }) {
+    this.onActivity = opts?.onActivity;
+    this.onChange = opts?.onChange;
+  }
+
+  list(): AgentSession[] {
+    return Array.from(this.records.values()).map((r) => ({ ...r.session }));
+  }
+
+  get(agentId: string): AgentSession | undefined {
+    return this.records.get(agentId)?.session;
+  }
+
+  spawnAgent(req: SpawnAgentRequest): AgentSession {
+    const rawId = crypto.randomUUID();
+    const id = `managed:${req.provider}:${rawId}`;
+    const cwd = req.cwd && fs.existsSync(req.cwd) ? req.cwd : process.cwd();
+    const now = new Date().toISOString();
+
+    const session: AgentSession = {
+      id,
+      rawId,
+      provider: req.provider,
+      name: req.name.trim() || `${req.provider}-${rawId.slice(0, 5)}`,
+      role: req.role.trim() || 'Managed Specialist',
+      status: 'working',
+      source: 'managed',
+      sourceLabel: 'Agent Room Managed',
+      cwd,
+      repoName: repoNameFromPath(cwd),
+      model:
+        req.model ||
+        (req.provider === 'claude'
+          ? 'Claude Code CLI'
+          : req.provider === 'codex'
+            ? 'Codex CLI'
+            : 'Antigravity / Gemini'),
+      startedAt: now,
+      updatedAt: now,
+      currentTask: truncate(req.prompt, 180),
+      canReceiveMessages: true,
+      messagingNote: 'Managed directly inside Agent Rooms',
+      isLiveProcess: true,
+      isManaged: true,
+      inMeeting: false,
+      zone: 'desk',
+      inactiveHours: 0,
+      recentActivity: [
+        {
+          id: crypto.randomUUID(),
+          timestamp: now,
+          kind: 'user',
+          label: 'Initial Task',
+          text: truncate(req.prompt, 280),
+        },
+      ],
+    };
+
+    const record: ManagedRecord = {
+      session,
+      proc: null,
+      lastOutput: '',
+      cliSessionId: req.provider === 'claude' ? rawId : undefined,
+      turnCount: 0,
+      turnWaiters: [],
+    };
+    this.records.set(id, record);
+    this.runTurn(record, req.prompt);
+    this.onChange?.();
+    return session;
+  }
+
+  /**
+   * Create a fresh dedicated specialist session (e.g. for a role-based meeting squad)
+   * without running an initial turn yet — ready for the Meeting Roundtable engine.
+   */
+  createStandbyAgent(req: {
+    provider: AgentSession['provider'];
+    name: string;
+    role: string;
+    cwd: string;
+    isMeetingOnly?: boolean;
+  }): AgentSession {
+    const rawId = crypto.randomUUID();
+    const id = `managed:${req.provider}:${rawId}`;
+    const cwd = req.cwd && fs.existsSync(req.cwd) ? req.cwd : process.cwd();
+    const now = new Date().toISOString();
+
+    const session: AgentSession = {
+      id,
+      rawId,
+      provider: req.provider,
+      name: req.name.trim() || `${req.provider}-${rawId.slice(0, 5)}`,
+      role: req.role.trim() || 'Specialist',
+      status: 'idle',
+      source: 'managed',
+      sourceLabel: req.isMeetingOnly ? 'Meeting Specialist' : 'Agent Room Managed',
+      cwd,
+      repoName: repoNameFromPath(cwd),
+      model:
+        req.provider === 'claude'
+          ? 'Claude Code CLI'
+          : req.provider === 'codex'
+            ? 'Codex CLI'
+            : 'Antigravity / Gemini',
+      startedAt: now,
+      updatedAt: now,
+      currentTask: `Joined Meeting Room as ${req.role}`,
+      canReceiveMessages: true,
+      messagingNote: 'Fresh dedicated meeting session (isolated from desk agents)',
+      isLiveProcess: true,
+      isManaged: true,
+      isMeetingOnly: Boolean(req.isMeetingOnly),
+      inMeeting: Boolean(req.isMeetingOnly),
+      zone: req.isMeetingOnly ? 'meeting' : 'desk',
+      inactiveHours: 0,
+      recentActivity: [],
+    };
+
+    const record: ManagedRecord = {
+      session,
+      proc: null,
+      lastOutput: '',
+      cliSessionId: req.provider === 'claude' ? rawId : undefined,
+      turnCount: 0,
+      turnWaiters: [],
+    };
+    this.records.set(id, record);
+    this.onChange?.();
+    return session;
+  }
+
+  removeMeetingOnlyAgents(): void {
+    let changed = false;
+    for (const [id, record] of this.records.entries()) {
+      if (record.session.isMeetingOnly) {
+        if (record.proc && !record.proc.killed) {
+          record.proc.kill('SIGTERM');
+        }
+        this.records.delete(id);
+        changed = true;
+      }
+    }
+    if (changed) this.onChange?.();
+  }
+
+  renameAgent(agentId: string, name: string, role?: string): boolean {
+    const record = this.records.get(agentId);
+    if (!record) return false;
+    if (name.trim()) record.session.name = name.trim();
+    if (role !== undefined && role.trim()) record.session.role = role.trim();
+    this.onChange?.();
+    return true;
+  }
+
+  sendMessage(agentId: string, message: string, dryRun?: boolean): DispatchResult {
+    const record = this.records.get(agentId);
+    if (!record) {
+      return { ok: false, agentId, status: 'error', detail: 'Managed agent not found' };
+    }
+    if (dryRun) {
+      return {
+        ok: true,
+        agentId,
+        status: 'dry_run',
+        detail: `Dry-run ready for managed ${record.session.provider} agent "${record.session.name}"`,
+      };
+    }
+    if (record.proc && !record.proc.killed && record.session.status === 'working') {
+      return {
+        ok: false,
+        agentId,
+        status: 'working',
+        detail: 'Managed agent is currently running a turn. Stop it or wait for completion.',
+      };
+    }
+    const entry: ActivityEntry = {
+      id: crypto.randomUUID(),
+      timestamp: new Date().toISOString(),
+      kind: 'user',
+      label: 'Prompt',
+      text: truncate(message, 280),
+    };
+    this.pushActivity(record, entry);
+    record.session.currentTask = truncate(message, 180);
+    record.session.status = 'working';
+    record.session.updatedAt = entry.timestamp;
+    this.runTurn(record, message);
+    this.onChange?.();
+    return {
+      ok: true,
+      agentId,
+      status: 'working',
+      detail: `Dispatched to managed ${record.session.provider} process`,
+    };
+  }
+
+  sendMessageAndWait(
+    agentId: string,
+    message: string,
+    opts?: { dryRun?: boolean; timeoutMs?: number; signal?: AbortSignal }
+  ): Promise<DispatchResult> {
+    const initial = this.sendMessage(agentId, message, opts?.dryRun);
+    if (opts?.dryRun || !initial.ok) {
+      return Promise.resolve(initial);
+    }
+    const record = this.records.get(agentId);
+    if (!record) return Promise.resolve(initial);
+
+    return new Promise<DispatchResult>((resolve) => {
+      let settled = false;
+      const done = (res: DispatchResult) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        opts?.signal?.removeEventListener('abort', onAbort);
+        resolve(res);
+      };
+      const onAbort = () =>
+        done({
+          ok: false,
+          agentId,
+          status: 'not_observed',
+          detail: 'Stopped by GM before managed turn completed',
+        });
+      const timer = setTimeout(
+        () =>
+          done({
+            ok: true,
+            agentId,
+            status: 'working',
+            detail: 'Managed agent is still working (exceeded wait window)',
+          }),
+        opts?.timeoutMs ?? 90_000
+      );
+      opts?.signal?.addEventListener('abort', onAbort, { once: true });
+      record.turnWaiters.push(done);
+    });
+  }
+
+  stopAgent(agentId: string): boolean {
+    const record = this.records.get(agentId);
+    if (!record) return false;
+    if (record.proc && !record.proc.killed) {
+      record.proc.kill('SIGTERM');
+    }
+    record.session.status = 'idle';
+    record.session.updatedAt = new Date().toISOString();
+    this.pushActivity(record, {
+      id: crypto.randomUUID(),
+      timestamp: record.session.updatedAt,
+      kind: 'system',
+      label: 'Stopped',
+      text: 'Turn stopped by operator.',
+    });
+    this.onChange?.();
+    return true;
+  }
+
+  removeAgent(agentId: string): boolean {
+    const record = this.records.get(agentId);
+    if (!record) return false;
+    if (record.proc && !record.proc.killed) {
+      record.proc.kill('SIGTERM');
+    }
+    this.records.delete(agentId);
+    this.onChange?.();
+    return true;
+  }
+
+  private pushActivity(record: ManagedRecord, entry: ActivityEntry) {
+    record.session.recentActivity = [...record.session.recentActivity, entry].slice(-24);
+    record.session.updatedAt = entry.timestamp;
+    this.onActivity?.(record.session.id, entry);
+  }
+
+  private runTurn(record: ManagedRecord, prompt: string) {
+    const { provider, cwd, name } = record.session;
+    const isFollowUp = record.turnCount > 0;
+    record.turnCount += 1;
+    let bin: string | null = null;
+    let args: string[] = [];
+
+    if (provider === 'claude') {
+      bin = getClaudeBin();
+      if (isFollowUp && record.cliSessionId) {
+        args = ['--resume', record.cliSessionId, '-p', prompt, '--output-format', 'text'];
+      } else {
+        args = [
+          '--session-id',
+          record.cliSessionId || record.session.rawId,
+          '--name',
+          name,
+          '-p',
+          prompt,
+          '--output-format',
+          'text',
+        ];
+      }
+    } else if (provider === 'codex') {
+      bin = getCodexCliBin();
+      if (isFollowUp && record.cliSessionId) {
+        args = [
+          'exec',
+          'resume',
+          record.cliSessionId,
+          '--json',
+          '--skip-git-repo-check',
+          prompt,
+        ];
+      } else {
+        args = [
+          'exec',
+          '--json',
+          '--sandbox',
+          'read-only',
+          '--skip-git-repo-check',
+          '-C',
+          cwd,
+          prompt,
+        ];
+      }
+    } else {
+      bin = getAgyBin();
+      if (isFollowUp && record.cliSessionId) {
+        args = [
+          '--add-dir',
+          cwd,
+          '--conversation',
+          record.cliSessionId,
+          '-p',
+          prompt,
+          '--output-format',
+          'text',
+        ];
+      } else {
+        args = ['--add-dir', cwd, '-p', prompt, '--output-format', 'text'];
+      }
+    }
+
+    if (!bin) {
+      record.session.status = 'error';
+      this.pushActivity(record, {
+        id: crypto.randomUUID(),
+        timestamp: new Date().toISOString(),
+        kind: 'system',
+        label: 'Error',
+        text: `CLI binary for ${provider} is not installed.`,
+      });
+      this.onChange?.();
+      return;
+    }
+
+    try {
+      const child = spawn(bin, args, {
+        cwd,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: { ...process.env },
+      });
+      record.proc = child;
+      record.session.pid = child.pid;
+      let stdoutBuf = '';
+      let stderrBuf = '';
+
+      child.stdout.on('data', (chunk: Buffer) => {
+        const text = chunk.toString('utf8');
+        stdoutBuf += text;
+        if (provider === 'codex') {
+          const lines = stdoutBuf.split('\n');
+          stdoutBuf = lines.pop() || '';
+          for (const line of lines) {
+            if (!line.trim()) continue;
+            try {
+              const ev = JSON.parse(line) as Record<string, unknown>;
+              if (ev.type === 'thread.started' && typeof ev.thread_id === 'string') {
+                record.cliSessionId = ev.thread_id;
+              }
+              const item = ev.item as Record<string, unknown> | undefined;
+              if (ev.type === 'item.completed' && item?.type === 'agent_message' && typeof item.text === 'string') {
+                record.session.lastMessage = truncate(item.text, 220);
+                this.pushActivity(record, {
+                  id: crypto.randomUUID(),
+                  timestamp: new Date().toISOString(),
+                  kind: 'assistant',
+                  label: 'Codex',
+                  text: truncate(item.text, 400),
+                });
+                this.onChange?.();
+              }
+            } catch {
+              // ignore non-json lines
+            }
+          }
+        } else {
+          const clean = text.trim();
+          if (clean) {
+            record.session.lastMessage = truncate(clean, 220);
+          }
+        }
+      });
+
+      child.stderr.on('data', (chunk: Buffer) => {
+        stderrBuf += chunk.toString('utf8');
+      });
+
+      child.on('error', (err) => {
+        record.session.status = 'error';
+        record.proc = null;
+        this.pushActivity(record, {
+          id: crypto.randomUUID(),
+          timestamp: new Date().toISOString(),
+          kind: 'system',
+          label: 'Spawn Error',
+          text: truncate(err.message, 240),
+        });
+        this.onChange?.();
+      });
+
+      child.on('close', (code) => {
+        record.proc = null;
+        const finalOut = stdoutBuf.trim();
+        if (finalOut && provider !== 'codex') {
+          record.session.lastMessage = truncate(finalOut, 220);
+          this.pushActivity(record, {
+            id: crypto.randomUUID(),
+            timestamp: new Date().toISOString(),
+            kind: 'assistant',
+            label: provider === 'claude' ? 'Claude' : 'Gemini / Antigravity',
+            text: truncate(finalOut, 500),
+          });
+        }
+        if (code === 0) {
+          record.session.status = 'idle';
+          const replyText = finalOut || record.session.lastMessage || '';
+          const waiters = record.turnWaiters.splice(0);
+          for (const w of waiters) {
+            w({
+              ok: true,
+              agentId: record.session.id,
+              status: replyText ? 'replied' : 'sent',
+              reply: replyText || undefined,
+              detail: 'Managed turn completed',
+            });
+          }
+        } else {
+          record.session.status = 'error';
+          const errDetail = truncate(stderrBuf || `Process exited with code ${code}`, 240);
+          this.pushActivity(record, {
+            id: crypto.randomUUID(),
+            timestamp: new Date().toISOString(),
+            kind: 'system',
+            label: `Exit ${code}`,
+            text: errDetail,
+          });
+          const waiters = record.turnWaiters.splice(0);
+          for (const w of waiters) {
+            w({
+              ok: false,
+              agentId: record.session.id,
+              status: 'error',
+              detail: errDetail,
+            });
+          }
+        }
+        this.onChange?.();
+      });
+    } catch (err) {
+      record.session.status = 'error';
+      this.pushActivity(record, {
+        id: crypto.randomUUID(),
+        timestamp: new Date().toISOString(),
+        kind: 'system',
+        label: 'Error',
+        text: err instanceof Error ? truncate(err.message, 240) : 'Failed to start agent process',
+      });
+      this.onChange?.();
+    }
+  }
+}

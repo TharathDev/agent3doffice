@@ -1,0 +1,193 @@
+export type AgentProvider = 'claude' | 'codex' | 'gemini';
+
+export type AgentStatus =
+  | 'working'
+  | 'waiting'
+  | 'idle'
+  | 'offline'
+  | 'error';
+
+export type AgentSource =
+  | 'vscode'
+  | 'terminal'
+  | 'claude-app'
+  | 'codex-app'
+  | 'antigravity-app'
+  | 'sdk'
+  | 'managed';
+
+export interface ActivityEntry {
+  id: string;
+  timestamp: string;
+  kind: 'user' | 'assistant' | 'tool' | 'system' | 'meeting';
+  label: string;
+  text: string;
+}
+
+export interface AgentSession {
+  /** Stable unified ID, e.g. "claude:<sessionId>", "codex:<threadId>", "gemini:<conversationId>" */
+  id: string;
+  rawId: string;
+  provider: AgentProvider;
+  name: string;
+  originalName?: string;
+  role: string;
+  status: AgentStatus;
+  waitingFor?: string;
+  source: AgentSource;
+  sourceLabel: string;
+  cwd: string;
+  repoName: string;
+  model?: string;
+  pid?: number;
+  updatedAt: string;
+  startedAt?: string;
+  currentTask: string;
+  lastMessage?: string;
+  canReceiveMessages: boolean;
+  messagingNote?: string;
+  inboundPolicy?: string;
+  isLiveProcess: boolean;
+  isManaged: boolean;
+  isMeetingOnly?: boolean;
+  inMeeting: boolean;
+  zone: 'desk' | 'meeting' | 'rest' | 'attention';
+  inactiveHours: number;
+  recentActivity: ActivityEntry[];
+}
+
+export interface MeetingRoleSpec {
+  role: string;
+  provider: AgentProvider;
+  name?: string;
+}
+
+export type MeetingMode = 'scrum' | 'planning' | 'review' | 'broadcast';
+
+export interface MeetingMessage {
+  id: string;
+  timestamp: string;
+  senderId: string; // 'user' | 'system' | AgentSession['id']
+  senderName: string;
+  provider?: AgentProvider;
+  role?: string;
+  content: string;
+  mentions?: string[];
+  kind?: 'chat' | 'proposal' | 'critique' | 'pass' | 'system';
+  round?: number;
+  deliveryStatus?:
+    | 'local'
+    | 'dry_run'
+    | 'sent'
+    | 'queued'
+    | 'working'
+    | 'replied'
+    | 'policy_blocked'
+    | 'not_observed'
+    | 'error';
+  detail?: string;
+}
+
+export interface PendingReplyInfo {
+  agentId: string;
+  agentName: string;
+  provider: AgentProvider;
+  status: string;
+  startedAt: string;
+}
+
+export interface MeetingSession {
+  id: string;
+  active: boolean;
+  mode: MeetingMode;
+  topic: string;
+  agenda: string;
+  cwd?: string;
+  repoName?: string;
+  startedAt: string;
+  endedAt?: string;
+  participantIds: string[];
+  mutedIds?: string[];
+  roleAssignments: Record<string, string>;
+  messages: MeetingMessage[];
+  roundCount?: number;
+  roundtableRunning?: boolean;
+  activeSpeakerId?: string | null;
+  pendingReplies?: PendingReplyInfo[];
+  conclusion?: string;
+  noteFilePath?: string;
+  participantSummary?: Array<{ name: string; role: string; provider: AgentProvider }>;
+}
+
+export type TaskStatus = 'backlog' | 'in_progress' | 'review' | 'done';
+
+export interface SprintTask {
+  id: string;
+  title: string;
+  description: string;
+  status: TaskStatus;
+  assigneeId?: string;
+  assigneeName?: string;
+  provider?: AgentProvider;
+  priority: 'low' | 'medium' | 'high';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DiscoveryHealth {
+  claude: { ok: boolean; count: number; detail: string };
+  codex: { ok: boolean; count: number; detail: string };
+  gemini: { ok: boolean; count: number; detail: string };
+  lastScanAt: string;
+}
+
+export interface RoomSnapshot {
+  agents: AgentSession[];
+  meeting: MeetingSession | null;
+  meetingHistory: MeetingSession[];
+  tasks: SprintTask[];
+  health: DiscoveryHealth;
+}
+
+export interface DispatchRequest {
+  agentId: string;
+  message: string;
+  dryRun?: boolean;
+  expectReply?: boolean;
+  waitSeconds?: number;
+}
+
+export interface DispatchResult {
+  ok: boolean;
+  agentId: string;
+  status:
+    | 'dry_run'
+    | 'sent'
+    | 'queued'
+    | 'working'
+    | 'replied'
+    | 'policy_blocked'
+    | 'not_observed'
+    | 'error';
+  reply?: string;
+  msgId?: string;
+  queuedItem?: string;
+  detail?: string;
+  inboundPolicy?: unknown;
+}
+
+export interface SpawnAgentRequest {
+  provider: AgentProvider;
+  name: string;
+  role: string;
+  cwd: string;
+  prompt: string;
+  model?: string;
+  launchMode?: 'managed' | 'terminal';
+}
+
+export type ServerWsEvent =
+  | { type: 'snapshot'; payload: RoomSnapshot }
+  | { type: 'meeting:message'; payload: MeetingMessage }
+  | { type: 'agent:output'; payload: { agentId: string; entry: ActivityEntry } }
+  | { type: 'toast'; payload: { level: 'info' | 'success' | 'warn' | 'error'; text: string } };

@@ -1,0 +1,642 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Users,
+  Plus,
+  RefreshCw,
+  KanbanSquare,
+  FileText,
+  Search,
+  PanelLeftClose,
+  PanelLeftOpen,
+  ZoomIn,
+  ZoomOut,
+  RotateCcw,
+  RotateCw,
+  Link2,
+} from 'lucide-react';
+import type { AgentProvider, AgentSession, RoomSnapshot } from '../shared/types';
+import {
+  connectRoomSocket,
+  isHostedRemoteOrigin,
+  roomApi,
+  subscribeBridgeConfig,
+  type BridgeConnectionState,
+} from './api/roomClient';
+import { AgentRoomScene } from './scene/AgentRoomScene';
+import {
+  CAMERA_PRESETS,
+  PROVIDER_COLORS,
+  STATUS_COLORS,
+  computeAgentPlacements,
+  type CameraPreset,
+  type Vec3,
+} from './scene/roomLayout';
+import type { CameraGoal } from './scene/CameraRig';
+import { AgentInspector } from './components/AgentInspector';
+import { BridgeModal } from './components/BridgeModal';
+import { MeetingModal } from './components/MeetingModal';
+import { MeetingRecordsModal } from './components/MeetingRecordsModal';
+import { TaskBoardModal } from './components/TaskBoardModal';
+import { SpawnAgentModal } from './components/SpawnAgentModal';
+
+interface Toast {
+  id: number;
+  level: 'info' | 'success' | 'warn' | 'error';
+  text: string;
+}
+
+const EMPTY_SNAPSHOT: RoomSnapshot = {
+  agents: [],
+  meeting: null,
+  meetingHistory: [],
+  tasks: [],
+  health: {
+    claude: { ok: true, count: 0, detail: 'Scanning…' },
+    codex: { ok: true, count: 0, detail: 'Scanning…' },
+    gemini: { ok: true, count: 0, detail: 'Scanning…' },
+    lastScanAt: new Date().toISOString(),
+  },
+};
+
+export const App: React.FC = () => {
+  const [snapshot, setSnapshot] = useState<RoomSnapshot>(EMPTY_SNAPSHOT);
+  const [connectionState, setConnectionState] = useState<BridgeConnectionState>('connecting');
+  const [bridgeCwd, setBridgeCwd] = useState<string>('');
+  const [bridgeVersion, setBridgeVersion] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const [providerFilter, setProviderFilter] = useState<AgentProvider | 'all'>('all');
+  const [search, setSearch] = useState('');
+  const [rosterOpen, setRosterOpen] = useState(true);
+
+  const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
+  const [cameraGoal, setCameraGoal] = useState<CameraGoal | null>(null);
+  const [spinPercent, setSpinPercent] = useState<number>(0);
+  const [zoomStepSignal, setZoomStepSignal] = useState<{ delta: number; seq: number } | null>(null);
+  const [activePreset, setActivePreset] = useState<CameraPreset>('overview');
+  const camSeq = useRef(0);
+
+  const [bridgeModalOpen, setBridgeModalOpen] = useState(false);
+  const [meetingModalOpen, setMeetingModalOpen] = useState(false);
+  const [recordsOpen, setRecordsOpen] = useState(false);
+  const [taskBoardOpen, setTaskBoardOpen] = useState(false);
+  const [spawnOpen, setSpawnOpen] = useState(false);
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const hostedOnline = useMemo(() => isHostedRemoteOrigin(), []);
+  const connected = connectionState === 'connected';
+
+  const notify = useCallback((level: Toast['level'], text: string) => {
+    const id = Date.now() + Math.random();
+    setToasts((prev) => [...prev.slice(-3), { id, level, text }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4200);
+  }, []);
+
+  useEffect(() => {
+    return subscribeBridgeConfig(() => {
+      setBridgeVersion((v) => v + 1);
+    });
+  }, []);
+
+  useEffect(() => {
+    roomApi
+      .getHealth()
+      .then((h) => {
+        if (h.cwd) setBridgeCwd(h.cwd);
+        if (h.requiresToken && !h.authorized) {
+          setConnectionState('auth_required');
+        }
+      })
+      .catch(() => {});
+
+    roomApi
+      .getSnapshot()
+      .then((snap) => setSnapshot(snap))
+      .catch(() => {});
+
+    const disconnect = connectRoomSocket(
+      (ev) => {
+        if (ev.type === 'snapshot') {
+          setSnapshot(ev.payload);
+        } else if (ev.type === 'toast') {
+          notify(ev.payload.level, ev.payload.text);
+        }
+      },
+      (state) => setConnectionState(state)
+    );
+    return disconnect;
+  }, [notify, bridgeVersion]);
+
+  const filteredAgents = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return snapshot.agents.filter((a) => {
+      if (providerFilter !== 'all' && a.provider !== providerFilter) return false;
+      if (!q) return true;
+      return (
+        a.name.toLowerCase().includes(q) ||
+        a.repoName.toLowerCase().includes(q) ||
+        a.sourceLabel.toLowerCase().includes(q) ||
+        a.currentTask.toLowerCase().includes(q) ||
+        a.provider.toLowerCase().includes(q)
+      );
+    });
+  }, [snapshot.agents, providerFilter, search]);
+
+  const selectedAgent = useMemo(
+    () => snapshot.agents.find((a) => a.id === selectedAgentId) || null,
+    [snapshot.agents, selectedAgentId]
+  );
+
+  const stats = useMemo(() => {
+    const atDesks = snapshot.agents.filter((a) => a.zone === 'desk').length;
+    const resting = snapshot.agents.filter((a) => a.zone === 'rest').length;
+    const waiting = snapshot.agents.filter((a) => a.status === 'waiting').length;
+    return { total: snapshot.agents.length, atDesks, resting, waiting };
+  }, [snapshot.agents]);
+
+  const recentWorkspaces = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const a of snapshot.agents) {
+      if (a.cwd && !seen.has(a.cwd)) {
+        seen.add(a.cwd);
+        list.push(a.cwd);
+      }
+    }
+    if (bridgeCwd && !seen.has(bridgeCwd)) {
+      list.push(bridgeCwd);
+    }
+    return list;
+  }, [snapshot.agents, bridgeCwd]);
+
+  const defaultCwd = recentWorkspaces[0] || bridgeCwd || '~';
+
+  const moveCameraToPreset = useCallback((preset: CameraPreset) => {
+    const cfg = CAMERA_PRESETS[preset];
+    camSeq.current += 1;
+    setActivePreset(preset);
+    setCameraGoal({
+      target: cfg.target,
+      distance: cfg.distance,
+      seq: camSeq.current,
+    });
+  }, []);
+
+  const stepSpin = useCallback((deltaPct: number) => {
+    setSpinPercent((prev) => Math.max(-100, Math.min(100, prev + deltaPct)));
+  }, []);
+
+  const stepZoom = useCallback((delta: number) => {
+    camSeq.current += 1;
+    setZoomStepSignal({ delta, seq: camSeq.current });
+  }, []);
+
+  const focusAgentPosition = useCallback((pos?: Vec3) => {
+    if (!pos) return;
+    camSeq.current += 1;
+    setCameraGoal({
+      target: [pos.x, 0.4, pos.z],
+      distance: 17,
+      seq: camSeq.current,
+    });
+  }, []);
+
+  const handleSelectAgent = useCallback(
+    (agentId: string | null, pos?: Vec3) => {
+      setSelectedAgentId(agentId);
+      if (agentId && pos) {
+        focusAgentPosition(pos);
+      } else if (agentId) {
+        const { placements } = computeAgentPlacements(snapshot.agents);
+        const match = placements.find((p) => p.agent.id === agentId);
+        if (match) focusAgentPosition(match.targetPosition);
+      }
+    },
+    [focusAgentPosition, snapshot.agents]
+  );
+
+  const handleToggleAgentMeeting = useCallback(
+    async (agentId: string) => {
+      if (snapshot.meeting?.active) {
+        notify('info', 'A meeting is currently active — open Meeting Chat to view or mark it ended.');
+        setMeetingModalOpen(true);
+      } else {
+        setMeetingModalOpen(true);
+      }
+      void agentId;
+    },
+    [snapshot.meeting, notify]
+  );
+
+  const handleManualRefresh = async () => {
+    setRefreshing(true);
+    try {
+      const snap = await roomApi.refresh();
+      setSnapshot(snap);
+      notify('info', `Synced ${snap.agents.length} sessions`);
+    } catch {
+      notify('error', 'Failed to refresh session scan');
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  return (
+    <div className="app-shell">
+      {/* Figma-Style Pan + Locked Isometric 3D Office Canvas */}
+      <AgentRoomScene
+        agents={snapshot.agents}
+        meeting={snapshot.meeting}
+        selectedAgentId={selectedAgentId}
+        cameraGoal={cameraGoal}
+        spinPercent={spinPercent}
+        zoomStepSignal={zoomStepSignal}
+        onSelectAgent={handleSelectAgent}
+        onOpenMeeting={() => {
+          setMeetingModalOpen(true);
+        }}
+      />
+
+      {/* Minimal Top Bar */}
+      <header className="top-bar">
+        <div className="top-bar-left">
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label={rosterOpen ? 'Hide roster' : 'Show roster'}
+            onClick={() => setRosterOpen((v) => !v)}
+          >
+            {rosterOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
+          </button>
+          <span className="brand-wordmark">Agent Rooms</span>
+          <button
+            type="button"
+            className={`bridge-status-pill is-${connectionState}`}
+            title="Configure Local Bridge connection (direct 127.0.0.1 — no cloud server)"
+            onClick={() => setBridgeModalOpen(true)}
+          >
+            <span className={`live-dot ${connected ? 'is-online' : 'is-offline'}`} />
+            {connected ? (
+              <span>
+                {stats.atDesks} at desks · {stats.resting} resting
+                {stats.waiting > 0 && ` · ${stats.waiting} waiting`}
+              </span>
+            ) : connectionState === 'auth_required' ? (
+              <span>Pairing Token Required</span>
+            ) : connectionState === 'connecting' ? (
+              <span>Connecting Bridge…</span>
+            ) : (
+              <span>Connect Local Bridge</span>
+            )}
+          </button>
+        </div>
+
+        <div className="top-bar-right">
+          {stats.waiting > 0 && (
+            <button
+              type="button"
+              className="btn btn-attention"
+              title="Jump to agents asking for your attention"
+              onClick={() => moveCameraToPreset('attention')}
+            >
+              ??!!! {stats.waiting} Waiting
+            </button>
+          )}
+          <button
+            type="button"
+            className={`btn ${snapshot.meeting?.active ? 'btn-accent' : 'btn-primary'}`}
+            onClick={() => {
+              setMeetingModalOpen(true);
+            }}
+          >
+            <Users size={14} />
+            {snapshot.meeting?.active
+              ? `Meeting Live (${snapshot.meeting.participantIds.length})`
+              : 'Meeting'}
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => setRecordsOpen(true)}
+          >
+            <FileText size={14} />
+            Notes{snapshot.meetingHistory.length > 0 ? ` (${snapshot.meetingHistory.length})` : ''}
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => setTaskBoardOpen(true)}
+          >
+            <KanbanSquare size={14} />
+            Tasks{snapshot.tasks.length > 0 ? ` (${snapshot.tasks.length})` : ''}
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => setSpawnOpen(true)}
+          >
+            <Plus size={14} />
+            New Session
+          </button>
+
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Refresh sessions"
+            title="Rescan Claude, Codex, and Gemini sessions"
+            onClick={handleManualRefresh}
+          >
+            <RefreshCw size={15} className={refreshing ? 'spin' : ''} />
+          </button>
+        </div>
+      </header>
+
+      {/* Clean Left Roster Sidebar */}
+      {rosterOpen && (
+        <aside className="roster-rail" aria-label="Live AI Agent Sessions">
+          <div className="roster-controls">
+            <div className="search-box">
+              <Search size={13} />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search agents, repos, apps…"
+                aria-label="Search sessions"
+              />
+            </div>
+            <div className="provider-tabs">
+              {(['all', 'claude', 'codex', 'gemini'] as const).map((p) => {
+                const count =
+                  p === 'all'
+                    ? snapshot.agents.length
+                    : snapshot.agents.filter((a) => a.provider === p).length;
+                return (
+                  <button
+                    key={p}
+                    type="button"
+                    className={`filter-tab ${providerFilter === p ? 'is-active' : ''}`}
+                    onClick={() => setProviderFilter(p)}
+                  >
+                    {p === 'all' ? 'All' : p[0].toUpperCase() + p.slice(1)}
+                    <span>{count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="roster-list scroller">
+            {filteredAgents.length === 0 ? (
+              <div className="empty-state">
+                <p>No sessions found</p>
+                <span>Open Claude, Codex, or Antigravity, or spawn a new agent.</span>
+              </div>
+            ) : (
+              filteredAgents.map((agent: AgentSession) => {
+                const palette = PROVIDER_COLORS[agent.provider];
+                const statusColor = STATUS_COLORS[agent.status] || '#71717a';
+                const isSelected = agent.id === selectedAgentId;
+                return (
+                  <div
+                    key={agent.id}
+                    className={`roster-row ${isSelected ? 'is-selected' : ''}`}
+                    onClick={() => handleSelectAgent(agent.id)}
+                  >
+                    <span className="roster-accent" style={{ background: palette.primary }} />
+                    <div className="roster-body">
+                      <div className="roster-top">
+                        <strong className="roster-name">{agent.name}</strong>
+                        <span className="dot" style={{ background: statusColor }} title={agent.status} />
+                      </div>
+                      <div className="roster-meta">
+                        <span className="roster-repo">{agent.repoName}</span>
+                        <span className="roster-sep">·</span>
+                        <span className="roster-src">
+                          {agent.zone === 'attention'
+                            ? '??!!! Asking you'
+                            : agent.zone === 'rest'
+                              ? `Rest (${
+                                  agent.inactiveHours < 1
+                                    ? `${Math.max(1, Math.round(agent.inactiveHours * 60))}m`
+                                    : `${agent.inactiveHours.toFixed(1)}h`
+                                })`
+                              : agent.sourceLabel}
+                        </span>
+                      </div>
+                      <p className="roster-task">{agent.currentTask}</p>
+                    </div>
+                    <button
+                      type="button"
+                      className={`roster-meet-btn ${agent.inMeeting ? 'is-in' : ''}`}
+                      title={agent.inMeeting ? 'Send back to desk' : 'Pull to meeting table'}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleToggleAgentMeeting(agent.id);
+                      }}
+                    >
+                      {agent.inMeeting ? 'In' : '+'}
+                    </button>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          <div className="roster-footer">
+            <span>Claude {snapshot.health.claude.count}</span>
+            <span>·</span>
+            <span>Codex {snapshot.health.codex.count}</span>
+            <span>·</span>
+            <span>Gemini {snapshot.health.gemini.count}</span>
+          </div>
+        </aside>
+      )}
+
+      {/* Right Agent Inspector Drawer */}
+      {selectedAgent && (
+        <AgentInspector
+          agent={selectedAgent}
+          meeting={snapshot.meeting}
+          onClose={() => setSelectedAgentId(null)}
+          onToggleMeeting={handleToggleAgentMeeting}
+          onNotify={notify}
+        />
+      )}
+
+      {/* Offline / Pairing Banner when hosted online without local bridge connected */}
+      {!connected && (hostedOnline || connectionState === 'auth_required') && !bridgeModalOpen && (
+        <div className="bridge-floating-banner">
+          <Link2 size={14} />
+          <span>
+            {connectionState === 'auth_required'
+              ? 'Local bridge requires your pairing token.'
+              : 'Hosted UI ready — connect your local bridge to see your Claude, Codex & Gemini rooms.'}
+          </span>
+          <button
+            type="button"
+            className="btn btn-primary btn-xs"
+            onClick={() => setBridgeModalOpen(true)}
+          >
+            Connect Machine
+          </button>
+        </div>
+      )}
+
+      {/* Active Meeting Floating Banner — stays until GM marks it ended */}
+      {snapshot.meeting?.active && !meetingModalOpen && (
+        <div className="meeting-dock">
+          <span className="dot" style={{ background: '#14b8a6' }} />
+          <span className="dock-topic">{snapshot.meeting.topic}</span>
+          <span className="dock-count">{snapshot.meeting.participantIds.length} seated</span>
+          <button
+            type="button"
+            className="btn btn-primary btn-xs"
+            onClick={() => setMeetingModalOpen(true)}
+          >
+            Open Chat
+          </button>
+        </div>
+      )}
+
+      {/* Compact Camera Controls: Presets + Percentage Spin Scale + Zoom */}
+      <nav className="camera-bar" aria-label="Room View Controls">
+        {(
+          [
+            ['overview', 'Overview'],
+            ['meeting', 'Meeting Room'],
+            ['desks', 'Desks'],
+            ['rest', 'Rest Lounge'],
+          ] as Array<[CameraPreset, string]>
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            className={`cam-btn ${activePreset === key ? 'is-active' : ''}`}
+            onClick={() => moveCameraToPreset(key)}
+          >
+            {label}
+          </button>
+        ))}
+
+        <span className="cam-divider" />
+
+        {/* Percentage Spin Control (-100% .. 0% .. +100%) */}
+        <div className="spin-control" title="Spin room angle (-100% left to +100% right)">
+          <button
+            type="button"
+            className="cam-icon-btn"
+            aria-label="Spin left 10%"
+            title="Spin left (-10%)"
+            onClick={() => stepSpin(-10)}
+          >
+            <RotateCcw size={13} />
+          </button>
+          <input
+            type="range"
+            className="spin-slider"
+            min={-100}
+            max={100}
+            step={5}
+            value={spinPercent}
+            aria-label="Room spin percentage"
+            onChange={(e) => setSpinPercent(Number(e.target.value))}
+          />
+          <button
+            type="button"
+            className="spin-readout"
+            title="Click to reset angle to 0%"
+            onClick={() => setSpinPercent(0)}
+          >
+            {spinPercent > 0 ? `+${spinPercent}%` : `${spinPercent}%`}
+          </button>
+          <button
+            type="button"
+            className="cam-icon-btn"
+            aria-label="Spin right 10%"
+            title="Spin right (+10%)"
+            onClick={() => stepSpin(10)}
+          >
+            <RotateCw size={13} />
+          </button>
+        </div>
+
+        <span className="cam-divider" />
+
+        <button
+          type="button"
+          className="cam-icon-btn"
+          aria-label="Zoom out"
+          title="Zoom out"
+          onClick={() => stepZoom(5)}
+        >
+          <ZoomOut size={14} />
+        </button>
+        <button
+          type="button"
+          className="cam-icon-btn"
+          aria-label="Zoom in"
+          title="Zoom in"
+          onClick={() => stepZoom(-5)}
+        >
+          <ZoomIn size={14} />
+        </button>
+      </nav>
+
+      {/* Modals */}
+      <BridgeModal
+        open={bridgeModalOpen}
+        connectionState={connectionState}
+        bridgeCwd={bridgeCwd}
+        onClose={() => setBridgeModalOpen(false)}
+        onConnected={() => setBridgeVersion((v) => v + 1)}
+        onNotify={notify}
+      />
+
+      <MeetingModal
+        open={meetingModalOpen}
+        agents={snapshot.agents}
+        meeting={snapshot.meeting}
+        defaultCwd={defaultCwd}
+        recentWorkspaces={recentWorkspaces}
+        onClose={() => setMeetingModalOpen(false)}
+        onFocusMeetingRoom={() => moveCameraToPreset('meeting')}
+        onNotify={notify}
+      />
+
+      <MeetingRecordsModal
+        open={recordsOpen}
+        records={snapshot.meetingHistory}
+        onClose={() => setRecordsOpen(false)}
+      />
+
+      <TaskBoardModal
+        open={taskBoardOpen}
+        tasks={snapshot.tasks}
+        agents={snapshot.agents}
+        onClose={() => setTaskBoardOpen(false)}
+        onNotify={notify}
+      />
+
+      <SpawnAgentModal
+        open={spawnOpen}
+        defaultCwd={defaultCwd}
+        recentWorkspaces={recentWorkspaces}
+        onClose={() => setSpawnOpen(false)}
+        onNotify={notify}
+      />
+
+      {/* Toasts */}
+      <div className="toast-stack" aria-live="polite">
+        {toasts.map((t) => (
+          <div key={t.id} className={`toast toast-${t.level}`}>
+            {t.text}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
