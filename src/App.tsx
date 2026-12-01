@@ -14,6 +14,8 @@ import {
   RotateCw,
   Link2,
   Palette,
+  Github,
+  Star,
 } from 'lucide-react';
 import type { AgentProvider, AgentSession, RoomSnapshot } from '../shared/types';
 import {
@@ -35,6 +37,7 @@ import {
 import { loadRoomTheme, saveRoomTheme, type RoomThemeConfig } from './scene/roomTheme';
 import type { CameraGoal } from './scene/CameraRig';
 import { AgentInspector } from './components/AgentInspector';
+import { BrandMark } from './components/BrandMark';
 import { BridgeModal } from './components/BridgeModal';
 import { MeetingModal } from './components/MeetingModal';
 import { MeetingRecordsModal } from './components/MeetingRecordsModal';
@@ -279,7 +282,10 @@ export const App: React.FC = () => {
           >
             {rosterOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
           </button>
-          <span className="brand-wordmark">Agent Rooms</span>
+          <span className="brand-lockup">
+            <BrandMark size={26} />
+            <span className="brand-wordmark">Agent 3D Office</span>
+          </span>
           <button
             type="button"
             className={`bridge-status-pill is-${connectionState}`}
@@ -365,6 +371,18 @@ export const App: React.FC = () => {
             <Palette size={14} />
             Room Style
           </button>
+
+          <a
+            href="https://github.com/TharathDev/ai-rooms"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn btn-secondary btn-github"
+            title="Star Agent 3D Office or share feedback & suggestions on GitHub"
+          >
+            <Github size={14} />
+            <span>GitHub</span>
+            <Star size={12} className="gh-star-icon" />
+          </a>
 
           <button
             type="button"

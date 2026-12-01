@@ -372,6 +372,25 @@ body,
   gap: 8px;
 }
 
+.brand-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.brand-mark-svg {
+  flex-shrink: 0;
+  display: block;
+}
+
+.btn-github {
+  text-decoration: none;
+}
+
+.gh-star-icon {
+  color: #fbbf24;
+}
+
 .brand-wordmark {
   font-size: 13px;
   font-weight: 600;

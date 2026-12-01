@@ -5,12 +5,20 @@ import { MEETING_TABLE_CENTER } from './roomLayout';
 import { PixelWallArt } from './PixelWallArt';
 import { shadeHex, type RoomThemeConfig } from './roomTheme';
 
-function PottedPlant({ position, tall }: { position: [number, number, number]; tall?: boolean }) {
+function PottedPlant({
+  position,
+  tall,
+  potColor = '#dfd4c3',
+}: {
+  position: [number, number, number];
+  tall?: boolean;
+  potColor?: string;
+}) {
   return (
     <group position={position}>
       <mesh position={[0, tall ? 0.48 : 0.34, 0]} castShadow receiveShadow>
         <cylinderGeometry args={[0.26, 0.21, tall ? 0.96 : 0.68, 12]} />
-        <meshStandardMaterial color="#dfd4c3" roughness={0.78} />
+        <meshStandardMaterial color={potColor} roughness={0.78} />
       </mesh>
       <mesh position={[0, tall ? 0.95 : 0.67, 0]}>
         <cylinderGeometry args={[0.22, 0.22, 0.04, 10]} />
@@ -32,6 +40,172 @@ function PottedPlant({ position, tall }: { position: [number, number, number]; t
           <meshStandardMaterial color={leaf.c} roughness={0.7} />
         </mesh>
       ))}
+    </group>
+  );
+}
+
+/** Lush indoor fiddle-leaf / monstera tree in a warm ceramic pot */
+function FiddleLeafTree({
+  position,
+  scale = 1,
+  potColor = '#c97a58',
+}: {
+  position: [number, number, number];
+  scale?: number;
+  potColor?: string;
+}) {
+  const clusters: Array<{ pos: [number, number, number]; r: number; color: string }> = [
+    { pos: [0, 1.98, 0], r: 0.44, color: '#3f7d58' },
+    { pos: [-0.28, 1.72, 0.18], r: 0.34, color: '#4f9468' },
+    { pos: [0.3, 1.76, -0.14], r: 0.36, color: '#366f4d' },
+    { pos: [0.14, 1.54, 0.28], r: 0.3, color: '#5da675' },
+    { pos: [-0.22, 1.58, -0.24], r: 0.31, color: '#45875f' },
+    { pos: [0.05, 2.25, 0.04], r: 0.28, color: '#68b07f' },
+  ];
+  return (
+    <group position={position} scale={scale}>
+      {/* Planter pot + rim */}
+      <mesh position={[0, 0.34, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.34, 0.26, 0.68, 14]} />
+        <meshStandardMaterial color={potColor} roughness={0.76} />
+      </mesh>
+      <mesh position={[0, 0.68, 0]} castShadow>
+        <cylinderGeometry args={[0.37, 0.35, 0.08, 14]} />
+        <meshStandardMaterial color={potColor} roughness={0.72} />
+      </mesh>
+      <mesh position={[0, 0.71, 0]}>
+        <cylinderGeometry args={[0.3, 0.3, 0.03, 12]} />
+        <meshStandardMaterial color="#4a3728" roughness={0.95} />
+      </mesh>
+      {/* Woody branching trunk */}
+      <mesh position={[0, 1.24, 0]} castShadow>
+        <cylinderGeometry args={[0.055, 0.085, 1.15, 8]} />
+        <meshStandardMaterial color="#6b4b32" roughness={0.88} />
+      </mesh>
+      <mesh position={[-0.12, 1.48, 0.06]} rotation={[0.2, 0, 0.38]} castShadow>
+        <cylinderGeometry args={[0.03, 0.045, 0.45, 6]} />
+        <meshStandardMaterial color="#6b4b32" roughness={0.88} />
+      </mesh>
+      <mesh position={[0.14, 1.52, -0.05]} rotation={[-0.18, 0, -0.4]} castShadow>
+        <cylinderGeometry args={[0.03, 0.045, 0.45, 6]} />
+        <meshStandardMaterial color="#6b4b32" roughness={0.88} />
+      </mesh>
+      {/* Sculpted low-poly foliage clusters */}
+      {clusters.map((c, idx) => (
+        <mesh key={idx} position={c.pos} castShadow receiveShadow>
+          <dodecahedronGeometry args={[c.r, 0]} />
+          <meshStandardMaterial color={c.color} roughness={0.78} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+/** Modern architectural wooden trough planter box filled with lush bushes */
+function PlanterDividerBox({
+  position,
+  rotationY = 0,
+  length = 2.0,
+}: {
+  position: [number, number, number];
+  rotationY?: number;
+  length?: number;
+}) {
+  const bushCount = Math.max(3, Math.round(length * 2.1));
+  const foliagePalette = ['#3f7d58', '#52996d', '#63ab81', '#488a62', '#6fb3a6'];
+  return (
+    <group position={position} rotation={[0, rotationY, 0]}>
+      {/* Warm oak trough cabinet */}
+      <mesh position={[0, 0.3, 0]} castShadow receiveShadow>
+        <boxGeometry args={[length, 0.6, 0.56]} />
+        <meshStandardMaterial color="#9c7248" roughness={0.74} />
+      </mesh>
+      {/* Dark soil bed */}
+      <mesh position={[0, 0.6, 0]}>
+        <boxGeometry args={[length - 0.14, 0.04, 0.42]} />
+        <meshStandardMaterial color="#423226" roughness={0.95} />
+      </mesh>
+      {/* Lush foliage shrubs & vertical blades */}
+      {Array.from({ length: bushCount }).map((_, idx) => {
+        const t = bushCount === 1 ? 0 : idx / (bushCount - 1) - 0.5;
+        const x = t * (length - 0.52);
+        const r = 0.24 + ((idx * 7) % 3) * 0.045;
+        const y = 0.78 + (idx % 2) * 0.08;
+        const z = idx % 2 === 0 ? 0.05 : -0.05;
+        return (
+          <mesh key={idx} position={[x, y, z]} castShadow receiveShadow>
+            <dodecahedronGeometry args={[r, 0]} />
+            <meshStandardMaterial
+              color={foliagePalette[idx % foliagePalette.length]}
+              roughness={0.78}
+            />
+          </mesh>
+        );
+      })}
+    </group>
+  );
+}
+
+/** Floating wooden wall shelf with ceramic mini-pots and cascading trailing ivy */
+function HangingIvyShelf({
+  position,
+  rotationY = 0,
+}: {
+  position: [number, number, number];
+  rotationY?: number;
+}) {
+  return (
+    <group position={position} rotation={[0, rotationY, 0]}>
+      {/* Oak wall shelf */}
+      <mesh castShadow receiveShadow>
+        <boxGeometry args={[1.45, 0.08, 0.3]} />
+        <meshStandardMaterial color="#8f6640" roughness={0.7} />
+      </mesh>
+      {/* Left mini ceramic pot + trailing ivy vine */}
+      <group position={[-0.42, 0.14, 0.02]}>
+        <mesh castShadow>
+          <cylinderGeometry args={[0.12, 0.1, 0.2, 10]} />
+          <meshStandardMaterial color="#ebe4d3" roughness={0.72} />
+        </mesh>
+        <mesh position={[0, 0.14, 0]} castShadow>
+          <dodecahedronGeometry args={[0.16, 0]} />
+          <meshStandardMaterial color="#4f9468" roughness={0.78} />
+        </mesh>
+        {/* Cascading ivy cubes */}
+        {[
+          [-0.08, -0.02, 0.13],
+          [-0.1, -0.18, 0.14],
+          [-0.06, -0.34, 0.13],
+          [0.06, -0.12, 0.14],
+          [0.08, -0.28, 0.13],
+        ].map(([vx, vy, vz], i) => (
+          <mesh key={i} position={[vx, vy, vz]} castShadow>
+            <boxGeometry args={[0.09, 0.11, 0.07]} />
+            <meshStandardMaterial color={i % 2 === 0 ? '#5da675' : '#3f7d58'} roughness={0.8} />
+          </mesh>
+        ))}
+      </group>
+      {/* Right terracotta mini pot + succulent */}
+      <group position={[0.42, 0.14, 0.02]}>
+        <mesh castShadow>
+          <cylinderGeometry args={[0.12, 0.1, 0.2, 10]} />
+          <meshStandardMaterial color="#c97a58" roughness={0.72} />
+        </mesh>
+        <mesh position={[0, 0.15, 0]} castShadow>
+          <dodecahedronGeometry args={[0.15, 0]} />
+          <meshStandardMaterial color="#6fb3a6" roughness={0.75} />
+        </mesh>
+        {[
+          [0.07, -0.05, 0.13],
+          [0.09, -0.22, 0.14],
+          [-0.05, -0.14, 0.13],
+        ].map(([vx, vy, vz], i) => (
+          <mesh key={i} position={[vx, vy, vz]} castShadow>
+            <boxGeometry args={[0.08, 0.1, 0.07]} />
+            <meshStandardMaterial color={i % 2 === 0 ? '#5da698' : '#4a8f82'} roughness={0.8} />
+          </mesh>
+        ))}
+      </group>
     </group>
   );
 }
@@ -737,7 +911,7 @@ export const StudioEnvironment: React.FC<{
             <meshStandardMaterial color="#7d5837" roughness={0.75} />
           </mesh>
         ))}
-        {/* Coffee mugs + small magazine */}
+        {/* Coffee mugs + small magazine + mini succulent */}
         <mesh position={[0.14, 0.48, -0.35]} castShadow>
           <cylinderGeometry args={[0.07, 0.06, 0.12, 10]} />
           <meshStandardMaterial color="#f4f4f5" roughness={0.5} />
@@ -750,19 +924,54 @@ export const StudioEnvironment: React.FC<{
           <boxGeometry args={[0.42, 0.03, 0.32]} />
           <meshStandardMaterial color="#e07a5f" roughness={0.75} />
         </mesh>
+        <group position={[-0.22, 0.5, -0.68]}>
+          <mesh castShadow>
+            <cylinderGeometry args={[0.1, 0.08, 0.16, 10]} />
+            <meshStandardMaterial color="#c97a58" roughness={0.72} />
+          </mesh>
+          <mesh position={[0, 0.14, 0]} castShadow>
+            <dodecahedronGeometry args={[0.13, 0]} />
+            <meshStandardMaterial color="#4f9468" roughness={0.75} />
+          </mesh>
+        </group>
       </group>
 
       {/* Espresso / Coffee Bar in lower-right Rest Lounge */}
       <CoffeeBar position={[10.6, 0, 9.2]} />
 
-      {/* Ceramic Potted Snake Plants placed naturally in corners */}
+      {/* === LUSH INDOOR GREENERY: FIDDLE-LEAF TREES, PLANTER BOXES, IVY SHELVES & POTTED PLANTS === */}
+      {/* Tall Fiddle-Leaf / Monstera Trees */}
+      <FiddleLeafTree position={[-10.1, 0, -2.5]} scale={0.96} potColor="#c97a58" />
+      <FiddleLeafTree position={[-1.0, 0, -2.35]} scale={0.9} potColor="#dfd4c3" />
+      <FiddleLeafTree position={[8.4, 0, -8.5]} scale={1.08} potColor="#c97a58" />
+      <FiddleLeafTree position={[13.45, 0, 2.2]} scale={1.0} potColor="#68857d" />
+      <FiddleLeafTree position={[-4.85, 0, 8.75]} scale={0.94} potColor="#dfd4c3" />
+
+      {/* Architectural Wooden Planter Divider Boxes */}
+      <PlanterDividerBox position={[-7.8, 0, -0.95]} rotationY={0} length={2.2} />
+      <PlanterDividerBox position={[6.8, 0, -4.6]} rotationY={Math.PI / 2} length={2.1} />
+      <PlanterDividerBox position={[6.8, 0, 5.2]} rotationY={Math.PI / 2} length={2.0} />
+      <PlanterDividerBox position={[12.55, 0, 9.2]} rotationY={0} length={1.6} />
+
+      {/* Floating Wall Shelves with Trailing Ivy */}
+      <HangingIvyShelf position={[-10.8, 2.55, 2.95]} rotationY={Math.PI / 2} />
+      <HangingIvyShelf position={[1.9, 2.65, -9.52]} rotationY={0} />
+      <HangingIvyShelf position={[10.5, 2.72, -9.52]} rotationY={0} />
+
+      {/* Ceramic Potted Snake Plants placed naturally in corners & along walls */}
       <PottedPlant position={[-10.0, 0, -8.7]} tall />
-      <PottedPlant position={[-2.6, 0, -8.7]} />
+      <PottedPlant position={[-2.6, 0, -8.7]} potColor="#c97a58" />
       <PottedPlant position={[2.35, 0, -8.9]} />
-      <PottedPlant position={[13.6, 0, -8.6]} tall />
-      <PottedPlant position={[13.6, 0, 9.4]} />
+      <PottedPlant position={[13.6, 0, -8.6]} tall potColor="#dfd4c3" />
+      <PottedPlant position={[13.6, 0, 9.4]} potColor="#c97a58" />
       <PottedPlant position={[-10.0, 0, 7.8]} tall />
       <PottedPlant position={[-10.0, 0, -0.4]} />
+      <PottedPlant position={[-10.0, 0, 3.0]} potColor="#c97a58" />
+      <PottedPlant position={[-10.0, 0, 6.2]} />
+      <PottedPlant position={[-5.0, 0, -1.0]} potColor="#68857d" />
+      <PottedPlant position={[8.5, 0, -3.5]} />
+      <PottedPlant position={[13.45, 0, -5.2]} tall potColor="#68857d" />
+      <PottedPlant position={[8.55, 0, 9.0]} potColor="#c97a58" />
     </group>
   );
 };
