@@ -6,20 +6,49 @@ interface ChatMessageBodyProps {
   onClickMention?: (name: string) => void;
 }
 
+function isTableRow(line: string): boolean {
+  const trimmed = line.trim();
+  return trimmed.includes('|') && trimmed.replace(/\|/g, '').trim().length > 0;
+}
+
+function isTableSeparator(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed.includes('|')) return false;
+  const cells = trimmed
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((c) => c.trim());
+  return cells.length > 0 && cells.every((c) => /^:?-{2,}:?$/.test(c));
+}
+
+function splitTableCells(line: string): string[] {
+  return line
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((c) => c.trim());
+}
+
 /**
- * Clean, XSS-safe Markdown + @mention chip renderer for readable multi-agent group chat.
- * Handles headings, bullet/numbered lists, fenced code blocks, **bold**, `inline code`, and @Name mentions.
+ * Clean, XSS-safe Markdown + GFM Table + @mention chip renderer for readable agent conversations.
+ * Handles headings, GFM tables, blockquotes, bullet/numbered lists, fenced code blocks,
+ * **bold**, *italic*, `inline code`, and @Name mentions.
  */
 function renderInline(
   line: string,
   mentionSet: Set<string>,
   onClickMention?: (name: string) => void
 ): React.ReactNode[] {
-  const tokens = line.split(/(\*\*[^*]+\*\*|`[^`]+`|@[A-Za-z][A-Za-z0-9_-]{1,24})/g);
+  const tokens = line.split(/(\*\*[^*]+\*\*|\*[^*\n]+\*|`[^`]+`|@[A-Za-z][A-Za-z0-9_-]{1,24})/g);
   return tokens.map((tok, i) => {
     if (!tok) return null;
     if (tok.startsWith('**') && tok.endsWith('**') && tok.length > 4) {
       return <strong key={i}>{tok.slice(2, -2)}</strong>;
+    }
+    if (tok.startsWith('*') && tok.endsWith('*') && !tok.startsWith('**') && tok.length > 2) {
+      return <em key={i}>{tok.slice(1, -1)}</em>;
     }
     if (tok.startsWith('`') && tok.endsWith('`') && tok.length > 2) {
       return (
@@ -85,15 +114,79 @@ export const ChatMessageBody: React.FC<ChatMessageBodyProps> = ({
       continue;
     }
 
-    // Headings
-    const headingMatch = line.match(/^(#{1,3})\s+(.+)$/);
-    if (headingMatch) {
+    // Horizontal rule
+    if (/^\s*([-*_])\1{2,}\s*$/.test(line)) {
+      blocks.push(<hr key={`hr-${i}`} className="chat-hr" />);
+      i += 1;
+      continue;
+    }
+
+    // GFM Markdown Table (header row + separator row + body rows)
+    if (i + 1 < lines.length && isTableRow(line) && isTableSeparator(lines[i + 1])) {
+      const start = i;
+      const headers = splitTableCells(line);
+      i += 2; // skip header + separator
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i].trim() && isTableRow(lines[i])) {
+        rows.push(splitTableCells(lines[i]));
+        i += 1;
+      }
       blocks.push(
-        <div key={`h-${i}`} className={`chat-heading h-${headingMatch[1].length}`}>
+        <div key={`tbl-${start}`} className="chat-table-wrap scroller">
+          <table className="chat-table">
+            <thead>
+              <tr>
+                {headers.map((h, ci) => (
+                  <th key={ci}>{renderInline(h, mentionSet, onClickMention)}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row, ri) => (
+                <tr key={ri}>
+                  {headers.map((_, ci) => (
+                    <td key={ci}>{renderInline(row[ci] || '', mentionSet, onClickMention)}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+      continue;
+    }
+
+    // Headings (# .. ####)
+    const headingMatch = line.match(/^(#{1,4})\s+(.+)$/);
+    if (headingMatch) {
+      const level = Math.min(3, headingMatch[1].length);
+      blocks.push(
+        <div key={`h-${i}`} className={`chat-heading h-${level}`}>
           {renderInline(headingMatch[2], mentionSet, onClickMention)}
         </div>
       );
       i += 1;
+      continue;
+    }
+
+    // Blockquote
+    if (/^\s*>\s?/.test(line)) {
+      const quoteLines: string[] = [];
+      const start = i;
+      while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+        quoteLines.push(lines[i].replace(/^\s*>\s?/, ''));
+        i += 1;
+      }
+      blocks.push(
+        <blockquote key={`bq-${start}`} className="chat-quote">
+          {quoteLines.map((ql, idx) => (
+            <React.Fragment key={idx}>
+              {idx > 0 && <br />}
+              {renderInline(ql, mentionSet, onClickMention)}
+            </React.Fragment>
+          ))}
+        </blockquote>
+      );
       continue;
     }
 
@@ -138,7 +231,10 @@ export const ChatMessageBody: React.FC<ChatMessageBodyProps> = ({
       i < lines.length &&
       lines[i].trim() &&
       !lines[i].trim().startsWith('```') &&
-      !/^#{1,3}\s+/.test(lines[i]) &&
+      !/^\s*([-*_])\1{2,}\s*$/.test(lines[i]) &&
+      !(i + 1 < lines.length && isTableRow(lines[i]) && isTableSeparator(lines[i + 1])) &&
+      !/^#{1,4}\s+/.test(lines[i]) &&
+      !/^\s*>\s?/.test(lines[i]) &&
       !/^\s*[-*•]\s+/.test(lines[i]) &&
       !/^\s*\d+[.)]\s+/.test(lines[i])
     ) {

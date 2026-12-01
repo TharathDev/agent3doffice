@@ -1,51 +1,88 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  Send,
-  X,
-  FolderGit2,
-  Cpu,
-  Terminal,
-  Users,
-  ShieldAlert,
-  CheckCircle2,
-  Square,
-  Trash2,
-  Eye,
-  Pencil,
+  ArrowUp,
   Check,
+  CheckCircle2,
+  Copy,
+  Cpu,
+  FolderGit2,
+  Info,
+  Maximize2,
+  Minimize2,
+  Pencil,
+  Plus,
+  ShieldAlert,
+  Square,
+  Terminal,
+  Trash2,
+  Users,
+  X,
 } from 'lucide-react';
-import type { AgentSession, DispatchResult, MeetingSession } from '../../shared/types';
+import type { AgentSession, MeetingSession } from '../../shared/types';
 import { PROVIDER_COLORS, STATUS_COLORS } from '../scene/roomLayout';
 import { roomApi } from '../api/roomClient';
+import { ChatMessageBody } from './ChatMessageBody';
 
 interface AgentInspectorProps {
   agent: AgentSession;
   meeting: MeetingSession | null;
+  expanded: boolean;
+  onToggleExpand: () => void;
+  onNewAgent: () => void;
   onClose: () => void;
   onToggleMeeting: (agentId: string) => void;
   onNotify: (level: 'info' | 'success' | 'warn' | 'error', text: string) => void;
 }
 
+function initialsOf(name: string): string {
+  const clean = name.trim();
+  if (!clean) return 'AI';
+  const parts = clean.split(/\s+/);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return clean.slice(0, 2).toUpperCase();
+}
+
+function shortPath(cwd: string): string {
+  if (!cwd) return 'Unknown';
+  return cwd.replace(/^\/Users\/[^/]+/, '~');
+}
+
 export const AgentInspector: React.FC<AgentInspectorProps> = ({
   agent,
   meeting,
+  expanded,
+  onToggleExpand,
+  onNewAgent,
   onClose,
   onToggleMeeting,
   onNotify,
 }) => {
   const [prompt, setPrompt] = useState('');
-  const [dryRun, setDryRun] = useState(false);
-  const [expectReply, setExpectReply] = useState(true);
   const [sending, setSending] = useState(false);
-  const [lastResult, setLastResult] = useState<DispatchResult | null>(null);
+  const [showInfo, setShowInfo] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [draftName, setDraftName] = useState(agent.name);
   const [savingName, setSavingName] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const feedRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     setDraftName(agent.name);
     setEditingName(false);
-  }, [agent.id, agent.name]);
+    // Focus the chat composer immediately when opening or switching to an agent conversation
+    if (agent.canReceiveMessages) {
+      window.setTimeout(() => inputRef.current?.focus(), 40);
+    }
+  }, [agent.id, agent.name, agent.canReceiveMessages]);
+
+  // Smoothly keep the newest message / live thinking bubble scrolled into view
+  useEffect(() => {
+    const el = feedRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, [agent.recentActivity.length, agent.status, sending, expanded]);
 
   const handleSaveName = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -65,275 +102,362 @@ export const AgentInspector: React.FC<AgentInspectorProps> = ({
     }
   };
 
-  const palette = PROVIDER_COLORS[agent.provider];
-  const statusColor = STATUS_COLORS[agent.status] || '#64748b';
-
-  const handleSend = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!prompt.trim() || sending) return;
-    setSending(true);
-    setLastResult(null);
+  const handleCopy = async (id: string, text: string) => {
     try {
-      const res = await roomApi.dispatch({
-        agentId: agent.id,
-        message: prompt.trim(),
-        dryRun,
-        expectReply,
-        waitSeconds: expectReply && !dryRun ? 10 : 0,
-      });
-      setLastResult(res);
-      if (res.ok) {
-        onNotify('success', `${agent.name}: ${res.status} — ${res.detail || 'Dispatched'}`);
-        if (!dryRun) setPrompt('');
-      } else {
-        onNotify('warn', `${agent.name}: ${res.status} — ${res.detail || 'Check policy'}`);
-      }
-    } catch (err) {
-      onNotify('error', err instanceof Error ? err.message : 'Failed to dispatch');
-    } finally {
-      setSending(false);
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      window.setTimeout(() => setCopiedId(null), 1600);
+    } catch {
+      onNotify('warn', 'Could not copy message');
     }
   };
 
+  const handleSend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = prompt.trim();
+    if (!clean || sending || !agent.canReceiveMessages) return;
+    setSending(true);
+    setPrompt('');
+    try {
+      const res = await roomApi.dispatch({
+        agentId: agent.id,
+        message: clean,
+        expectReply: true,
+        waitSeconds: 0, // Return immediately; live WS snapshot streams the response as soon as it finishes!
+      });
+      if (!res.ok) {
+        setPrompt(clean);
+        onNotify('warn', `${agent.name}: ${res.detail || res.status}`);
+      }
+    } catch (err) {
+      setPrompt(clean);
+      onNotify('error', err instanceof Error ? err.message : 'Failed to send message');
+    } finally {
+      setSending(false);
+      window.setTimeout(() => inputRef.current?.focus(), 20);
+    }
+  };
+
+  const palette = PROVIDER_COLORS[agent.provider];
+  const statusColor = STATUS_COLORS[agent.status] || '#71717a';
+  const isWorking = agent.status === 'working' || sending;
+
   return (
-    <aside className="inspector-drawer" aria-label="Selected Agent Inspector">
-      <div className="inspector-header" style={{ borderLeft: `4px solid ${palette.primary}` }}>
-        <div className="inspector-title-wrap">
-          <div className="badge-row">
-            <span className="pill" style={{ background: palette.dark, color: palette.primary, borderColor: palette.primary }}>
-              {palette.label}
-            </span>
-            <span className="pill status-pill">
-              <span className="dot" style={{ background: statusColor }} />
-              {agent.status.toUpperCase()}
-            </span>
-            <span className="pill muted-pill">{agent.sourceLabel}</span>
+    <aside
+      className={`agent-chat-drawer ${expanded ? 'is-expanded' : ''}`}
+      aria-label={`Conversation with ${agent.name}`}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+    >
+      {/* Compact Conversation Header */}
+      <div className="agent-chat-head" style={{ borderLeft: `3px solid ${palette.primary}` }}>
+        <div className="agent-chat-identity">
+          <div className="agent-chat-avatar" style={{ background: palette.dark, color: palette.primary, borderColor: palette.primary }}>
+            {initialsOf(agent.name)}
           </div>
-          {editingName ? (
-            <form onSubmit={handleSaveName} className="rename-inline-form">
-              <input
-                type="text"
-                className="rename-input"
-                value={draftName}
-                onChange={(e) => setDraftName(e.target.value)}
-                placeholder="Set display name (e.g. Cory, Ben)..."
-                maxLength={32}
-                autoFocus
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') {
+          <div className="agent-chat-title-col">
+            {editingName ? (
+              <form onSubmit={handleSaveName} className="rename-inline-form">
+                <input
+                  type="text"
+                  className="rename-input"
+                  value={draftName}
+                  onChange={(e) => setDraftName(e.target.value)}
+                  placeholder="Display name…"
+                  maxLength={32}
+                  autoFocus
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      setDraftName(agent.name);
+                      setEditingName(false);
+                    }
+                  }}
+                />
+                <button type="submit" className="icon-btn-sm" title="Save name" disabled={savingName}>
+                  <Check size={13} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn-sm"
+                  title="Cancel"
+                  onClick={() => {
                     setDraftName(agent.name);
                     setEditingName(false);
-                  }
-                }}
-              />
-              <button
-                type="submit"
-                className="icon-btn-sm"
-                title="Save name"
-                disabled={savingName}
-              >
-                <Check size={13} />
-              </button>
-              <button
-                type="button"
-                className="icon-btn-sm"
-                title="Cancel"
-                onClick={() => {
-                  setDraftName(agent.name);
-                  setEditingName(false);
-                }}
-              >
-                <X size={13} />
-              </button>
-            </form>
-          ) : (
-            <div className="inspector-name-row">
-              <h2
-                className="inspector-name"
-                title="Click to set custom name"
-                onClick={() => setEditingName(true)}
-              >
-                {agent.name}
-              </h2>
-              <button
-                type="button"
-                className="icon-btn-sm"
-                aria-label="Set agent name"
-                title="Set custom overhead name"
-                onClick={() => setEditingName(true)}
-              >
-                <Pencil size={12} />
-              </button>
+                  }}
+                >
+                  <X size={13} />
+                </button>
+              </form>
+            ) : (
+              <div className="agent-chat-name-row">
+                <h2 className="agent-chat-name" title="Click to rename" onClick={() => setEditingName(true)}>
+                  {agent.name}
+                </h2>
+                <button
+                  type="button"
+                  className="icon-btn-sm"
+                  aria-label="Rename agent"
+                  title="Rename"
+                  onClick={() => setEditingName(true)}
+                >
+                  <Pencil size={11} />
+                </button>
+                <span className="pill mini" style={{ background: palette.dark, color: palette.primary, borderColor: palette.primary }}>
+                  {palette.label}
+                </span>
+                <span className="pill mini status-pill">
+                  <span className="dot" style={{ background: statusColor }} />
+                  {isWorking ? 'Working' : agent.status}
+                </span>
+              </div>
+            )}
+            <div className="agent-chat-sub">
+              <span>{agent.role}</span>
+              <span>·</span>
+              <span className="mono">{agent.repoName || shortPath(agent.cwd)}</span>
+              {agent.model && (
+                <>
+                  <span>·</span>
+                  <span>{agent.model}</span>
+                </>
+              )}
             </div>
-          )}
-          <p className="inspector-role">
-            {agent.role}
-            {agent.originalName && <span className="orig-name"> · {agent.originalName}</span>}
-          </p>
+          </div>
         </div>
-        <button type="button" className="icon-btn" aria-label="Close inspector" onClick={onClose}>
-          <X size={18} />
-        </button>
-      </div>
 
-      <div className="inspector-content scroller">
-        {/* Quick Actions */}
-        <div className="inspector-actions">
+        <div className="agent-chat-head-actions">
           <button
             type="button"
-            className={`btn ${agent.inMeeting ? 'btn-secondary' : 'btn-primary'}`}
-            onClick={() => onToggleMeeting(agent.id)}
+            className="dock-mini-btn is-accent"
+            title="Start a new agent session from the bottom Command Dock"
+            onClick={onNewAgent}
           >
-            <Users size={15} />
-            {agent.inMeeting
-              ? 'Return to Desk'
-              : meeting?.active
-                ? 'Pull into Meeting Room'
-                : 'Start Meeting with Agent'}
+            <Plus size={12} /> New
           </button>
-
-          {agent.isManaged && agent.status === 'working' && (
-            <button
-              type="button"
-              className="btn btn-warn"
-              onClick={async () => {
-                await roomApi.stopAgent(agent.id);
-                onNotify('info', `Stopped ${agent.name}`);
-              }}
-            >
-              <Square size={14} /> Stop
-            </button>
-          )}
-          {agent.isManaged && (
-            <button
-              type="button"
-              className="btn btn-danger"
-              onClick={async () => {
-                await roomApi.removeAgent(agent.id);
-                onClose();
-                onNotify('info', `Removed managed agent ${agent.name}`);
-              }}
-            >
-              <Trash2 size={14} />
-            </button>
-          )}
+          <button
+            type="button"
+            className={`icon-btn ${showInfo ? 'is-active' : ''}`}
+            title="Session details & workspace info"
+            aria-label="Toggle session details"
+            onClick={() => setShowInfo((v) => !v)}
+          >
+            <Info size={15} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            title={expanded ? 'Dock to side panel' : 'Expand focused reading view'}
+            aria-label={expanded ? 'Collapse chat' : 'Expand chat'}
+            onClick={onToggleExpand}
+          >
+            {expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+          </button>
+          <button type="button" className="icon-btn" aria-label="Close chat" onClick={onClose}>
+            <X size={16} />
+          </button>
         </div>
-
-        {/* Metadata Grid */}
-        <div className="meta-card">
-          <div className="meta-row">
-            <FolderGit2 size={14} />
-            <span className="meta-label">Workspace</span>
-            <span className="meta-val" title={agent.cwd}>
-              {agent.cwd || 'Unknown'}
-            </span>
-          </div>
-          <div className="meta-row">
-            <Cpu size={14} />
-            <span className="meta-label">Model</span>
-            <span className="meta-val">{agent.model || 'Default'}</span>
-          </div>
-          <div className="meta-row">
-            <Terminal size={14} />
-            <span className="meta-label">Session</span>
-            <span className="meta-val mono">
-              {agent.rawId.slice(0, 18)}
-              {agent.pid ? ` (PID ${agent.pid})` : ''}
-            </span>
-          </div>
-          {agent.messagingNote && (
-            <div className="meta-row">
-              {agent.canReceiveMessages ? <CheckCircle2 size={14} className="text-ok" /> : <ShieldAlert size={14} className="text-warn" />}
-              <span className="meta-label">Comms</span>
-              <span className="meta-val">{agent.messagingNote}</span>
-            </div>
-          )}
-        </div>
-
-        {/* Current Working Task */}
-        <section className="panel-section">
-          <h3 className="section-heading">Active Task</h3>
-          <div className="task-callout">{agent.currentTask || 'No active task reported'}</div>
-          {agent.waitingFor && (
-            <div className="alert-callout">
-              Waiting for user: <strong>{agent.waitingFor}</strong>
-            </div>
-          )}
-        </section>
-
-        {/* Direct Prompt / Command */}
-        <section className="panel-section">
-          <h3 className="section-heading">Send Directive / Task to Live Session</h3>
-          <form onSubmit={handleSend} className="dispatch-form">
-            <textarea
-              rows={3}
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              placeholder={`Send a task, question, or scrum instruction to ${agent.name}...`}
-              disabled={!agent.canReceiveMessages || sending}
-            />
-            <div className="dispatch-controls">
-              <label className="checkbox-inline">
-                <input
-                  type="checkbox"
-                  checked={dryRun}
-                  onChange={(e) => setDryRun(e.target.checked)}
-                />
-                <span>Dry-run</span>
-              </label>
-              <label className="checkbox-inline">
-                <input
-                  type="checkbox"
-                  checked={expectReply}
-                  onChange={(e) => setExpectReply(e.target.checked)}
-                />
-                <span>Wait for reply</span>
-              </label>
-              <button
-                type="submit"
-                className="btn btn-primary btn-sm"
-                disabled={!agent.canReceiveMessages || !prompt.trim() || sending}
-              >
-                {dryRun ? <Eye size={14} /> : <Send size={14} />}
-                {sending ? 'Sending…' : dryRun ? 'Preview' : 'Send'}
-              </button>
-            </div>
-          </form>
-
-          {lastResult && (
-            <div className={`dispatch-receipt ${lastResult.ok ? 'is-ok' : 'is-err'}`}>
-              <div className="receipt-head">
-                <strong>Status: {lastResult.status.toUpperCase()}</strong>
-                {lastResult.msgId && <span className="mono">{lastResult.msgId.slice(0, 10)}</span>}
-              </div>
-              {lastResult.detail && <p className="receipt-detail">{lastResult.detail}</p>}
-              {lastResult.reply && <pre className="receipt-reply scroller">{lastResult.reply}</pre>}
-            </div>
-          )}
-        </section>
-
-        {/* Live Activity / Transcript Feed */}
-        <section className="panel-section">
-          <h3 className="section-heading">
-            Live Transcript Tail ({agent.recentActivity.length})
-          </h3>
-          {agent.recentActivity.length === 0 ? (
-            <p className="empty-hint">No recent transcript entries available for this session.</p>
-          ) : (
-            <ul className="activity-feed">
-              {[...agent.recentActivity].reverse().map((ev) => (
-                <li key={ev.id} className={`activity-item kind-${ev.kind}`}>
-                  <div className="activity-meta">
-                    <span className="activity-label">{ev.label}</span>
-                    <time>{new Date(ev.timestamp).toLocaleTimeString()}</time>
-                  </div>
-                  <p className="activity-text">{ev.text}</p>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
       </div>
+
+      {/* Collapsible Session Info & Quick Actions */}
+      {showInfo && (
+        <div className="agent-info-drawer">
+          <div className="meta-card">
+            <div className="meta-row">
+              <FolderGit2 size={13} />
+              <span className="meta-label">Folder</span>
+              <span className="meta-val mono" title={agent.cwd}>
+                {shortPath(agent.cwd)}
+              </span>
+            </div>
+            <div className="meta-row">
+              <Cpu size={13} />
+              <span className="meta-label">Model</span>
+              <span className="meta-val">{agent.model || 'Default'}</span>
+            </div>
+            <div className="meta-row">
+              <Terminal size={13} />
+              <span className="meta-label">Session</span>
+              <span className="meta-val mono">
+                {agent.rawId.slice(0, 18)}
+                {agent.pid ? ` · PID ${agent.pid}` : ''}
+              </span>
+            </div>
+            {agent.messagingNote && (
+              <div className="meta-row">
+                {agent.canReceiveMessages ? (
+                  <CheckCircle2 size={13} className="text-ok" />
+                ) : (
+                  <ShieldAlert size={13} className="text-warn" />
+                )}
+                <span className="meta-label">Comms</span>
+                <span className="meta-val">{agent.messagingNote}</span>
+              </div>
+            )}
+          </div>
+          <div className="inspector-actions">
+            <button
+              type="button"
+              className="btn btn-secondary btn-xs"
+              onClick={() => onToggleMeeting(agent.id)}
+            >
+              <Users size={13} />
+              {meeting?.active ? 'Open Meeting Room' : 'Gather Meeting'}
+            </button>
+            {agent.isManaged && (
+              <button
+                type="button"
+                className="btn btn-danger btn-xs"
+                onClick={async () => {
+                  await roomApi.removeAgent(agent.id);
+                  onClose();
+                  onNotify('info', `Removed ${agent.name}`);
+                }}
+              >
+                <Trash2 size={13} /> Remove Session
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Chronological Claude Code / Codex Conversation Thread */}
+      <div ref={feedRef} className="agent-chat-feed scroller">
+        {agent.waitingFor && (
+          <div className="alert-callout">
+            <strong>Waiting for your input:</strong> {agent.waitingFor}
+          </div>
+        )}
+
+        {agent.recentActivity.length === 0 ? (
+          <div className="agent-chat-empty">
+            <p>
+              Ready to chat with <strong>{agent.name}</strong> ({agent.role}).
+            </p>
+            <span>
+              {agent.currentTask
+                ? `Current task: ${agent.currentTask}`
+                : 'Send a prompt below to inspect files, run checks, or ask questions.'}
+            </span>
+          </div>
+        ) : (
+          agent.recentActivity.map((ev) => {
+            const isUser = ev.kind === 'user';
+            const isSystem = ev.kind === 'system' || ev.kind === 'tool';
+            const timeStr = new Date(ev.timestamp).toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+            });
+
+            if (isSystem) {
+              return (
+                <div key={ev.id} className="agent-chat-system-row">
+                  <span className="agent-sys-badge">{ev.label}</span>
+                  <span className="agent-sys-text">{ev.text}</span>
+                  <time>{timeStr}</time>
+                </div>
+              );
+            }
+
+            if (isUser) {
+              return (
+                <article key={ev.id} className="agent-bubble is-user">
+                  <div className="agent-bubble-head">
+                    <strong>You</strong>
+                    <time>{timeStr}</time>
+                  </div>
+                  <ChatMessageBody text={ev.text} />
+                </article>
+              );
+            }
+
+            return (
+              <article key={ev.id} className="agent-bubble is-assistant">
+                <div className="agent-bubble-head">
+                  <span className="dot" style={{ background: palette.primary }} />
+                  <strong>{agent.name}</strong>
+                  <span className="agent-bubble-engine" style={{ color: palette.primary }}>
+                    {ev.label || palette.label}
+                  </span>
+                  <time>{timeStr}</time>
+                  <button
+                    type="button"
+                    className="copy-msg-btn"
+                    title="Copy response Markdown"
+                    onClick={() => void handleCopy(ev.id, ev.text)}
+                  >
+                    {copiedId === ev.id ? <Check size={12} /> : <Copy size={12} />}
+                  </button>
+                </div>
+                <ChatMessageBody text={ev.text} />
+              </article>
+            );
+          })
+        )}
+
+        {/* Live Animated Thinking / Working Bubble */}
+        {isWorking && (
+          <div className="agent-thinking-card">
+            <span className="typing-dots" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+            <span>
+              <strong>{agent.name}</strong> is reading &amp; working in{' '}
+              <code>{agent.repoName || shortPath(agent.cwd)}</code>…
+            </span>
+            {agent.isManaged && (
+              <button
+                type="button"
+                className="btn btn-warn btn-xs"
+                onClick={async () => {
+                  await roomApi.stopAgent(agent.id);
+                  onNotify('info', `Stopped ${agent.name}`);
+                }}
+              >
+                <Square size={11} /> Stop
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Focused Bottom Chat Composer */}
+      <form className="agent-chat-composer" onSubmit={handleSend}>
+        <textarea
+          ref={inputRef}
+          rows={2}
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              void handleSend(e);
+            }
+          }}
+          placeholder={
+            agent.canReceiveMessages
+              ? `Reply to ${agent.name}… (Enter to send, Shift+Enter for newline)`
+              : `${agent.name} is read-only from this external app`
+          }
+          disabled={!agent.canReceiveMessages || isWorking}
+        />
+        <div className="agent-composer-foot">
+          <span className="agent-composer-hint">
+            {isWorking
+              ? 'Response will appear live here as soon as the turn finishes.'
+              : 'Full Markdown, tables, and code blocks supported.'}
+          </span>
+          <button
+            type="submit"
+            className="dock-send-btn"
+            disabled={!agent.canReceiveMessages || isWorking || !prompt.trim()}
+          >
+            <ArrowUp size={15} />
+            <span>Send</span>
+          </button>
+        </div>
+      </form>
     </aside>
   );
 };

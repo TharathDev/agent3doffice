@@ -88,6 +88,7 @@ export const App: React.FC = () => {
   const [taskBoardOpen, setTaskBoardOpen] = useState(false);
   const [spawnOpen, setSpawnOpen] = useState(false);
   const [customizerOpen, setCustomizerOpen] = useState(false);
+  const [chatExpanded, setChatExpanded] = useState(false);
   const [roomTheme, setRoomTheme] = useState<RoomThemeConfig>(() => loadRoomTheme());
   const [doorOpenUntil, setDoorOpenUntil] = useState<number>(0);
   const [enteringAgentIds, setEnteringAgentIds] = useState<Set<string>>(() => new Set());
@@ -251,9 +252,13 @@ export const App: React.FC = () => {
   const handleSelectAgent = useCallback(
     (agentId: string | null, pos?: Vec3) => {
       setSelectedAgentId(agentId);
-      if (agentId && pos) {
+      if (!agentId) {
+        setChatExpanded(false);
+        return;
+      }
+      if (pos) {
         focusAgentPosition(pos);
-      } else if (agentId) {
+      } else {
         const { placements } = computeAgentPlacements(snapshot.agents);
         const match = placements.find((p) => p.agent.id === agentId);
         if (match) focusAgentPosition(match.targetPosition);
@@ -534,12 +539,30 @@ export const App: React.FC = () => {
         </aside>
       )}
 
-      {/* Right Agent Inspector Drawer */}
+      {/* Subtle Focus Mode Backdrop when Conversation Drawer is Expanded */}
+      {selectedAgent && !customizerOpen && chatExpanded && (
+        <div
+          className="agent-chat-backdrop"
+          aria-hidden="true"
+          onClick={() => setChatExpanded(false)}
+        />
+      )}
+
+      {/* Right Focused Agent Conversation Drawer (Claude Code / Codex Chat View) */}
       {selectedAgent && !customizerOpen && (
         <AgentInspector
           agent={selectedAgent}
           meeting={snapshot.meeting}
-          onClose={() => setSelectedAgentId(null)}
+          expanded={chatExpanded}
+          onToggleExpand={() => setChatExpanded((v) => !v)}
+          onNewAgent={() => {
+            setChatExpanded(false);
+            setSelectedAgentId(null);
+          }}
+          onClose={() => {
+            setChatExpanded(false);
+            setSelectedAgentId(null);
+          }}
           onToggleMeeting={handleToggleAgentMeeting}
           onNotify={notify}
         />
@@ -588,32 +611,35 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* V2 Bottom-Center Command Dock: Spawn New Agent or Chat Directly */}
-      <CommandDock
-        selectedAgent={selectedAgent}
-        hasRightDrawer={Boolean(selectedAgent || customizerOpen)}
-        defaultCwd={defaultCwd}
-        recentWorkspaces={recentWorkspaces}
-        onAgentSpawned={handleAgentSpawned}
-        onOpenAgentChat={(id) => {
-          setCustomizerOpen(false);
-          setSelectedAgentId(id);
-        }}
-        onClearSelection={() => setSelectedAgentId(null)}
-        onNotify={notify}
-      />
+      {/* V2 Bottom-Center Command Dock: shown when launching a new agent (tucks away while chatting in focused drawer) */}
+      {!selectedAgent && (
+        <CommandDock
+          selectedAgent={null}
+          hasRightDrawer={customizerOpen}
+          defaultCwd={defaultCwd}
+          recentWorkspaces={recentWorkspaces}
+          onAgentSpawned={handleAgentSpawned}
+          onOpenAgentChat={(id) => {
+            setCustomizerOpen(false);
+            setSelectedAgentId(id);
+          }}
+          onClearSelection={() => setSelectedAgentId(null)}
+          onNotify={notify}
+        />
+      )}
 
       {/* V2 Vertical Camera Controls Dock (Bottom-Right) */}
-      <nav
-        className={`camera-dock-vertical ${
-          customizerOpen
-            ? 'is-shifted-customizer'
-            : selectedAgent
-              ? 'is-shifted-inspector'
-              : ''
-        }`}
-        aria-label="Room View Controls"
-      >
+      {!(selectedAgent && !customizerOpen && chatExpanded) && (
+        <nav
+          className={`camera-dock-vertical ${
+            customizerOpen
+              ? 'is-shifted-customizer'
+              : selectedAgent
+                ? 'is-shifted-chat'
+                : ''
+          }`}
+          aria-label="Room View Controls"
+        >
         <div className="cam-v-group">
           {(
             [
@@ -701,6 +727,7 @@ export const App: React.FC = () => {
           </button>
         </div>
       </nav>
+      )}
 
       {/* Modals */}
       <BridgeModal

@@ -16,10 +16,22 @@ interface ManagedRecord {
   session: AgentSession;
   proc: ChildProcess | null;
   lastOutput: string;
+  /** Requested CLI model override (e.g. sonnet, opus, gpt-5-codex) */
+  requestedModel?: string;
   /** External CLI session/thread ID for multi-turn resume */
   cliSessionId?: string;
   turnCount: number;
   turnWaiters: Array<(res: DispatchResult) => void>;
+}
+
+/**
+ * Keep full Markdown structure (newlines, headings, tables, code blocks) intact for chat UI,
+ * capping only very large outputs so WebSocket snapshots stay fast.
+ */
+function clampMarkdown(text: string, maxChars = 18_000): string {
+  const cleaned = text.replace(/\r\n/g, '\n').trim();
+  if (cleaned.length <= maxChars) return cleaned;
+  return `${cleaned.slice(0, maxChars)}\n\n… *(truncated at ${maxChars.toLocaleString()} chars)*`;
 }
 
 export class ManagedAgentPool {
@@ -82,8 +94,8 @@ export class ManagedAgentPool {
           id: crypto.randomUUID(),
           timestamp: now,
           kind: 'user',
-          label: 'Initial Task',
-          text: truncate(req.prompt, 280),
+          label: 'You',
+          text: clampMarkdown(req.prompt, 8000),
         },
       ],
     };
@@ -92,6 +104,7 @@ export class ManagedAgentPool {
       session,
       proc: null,
       lastOutput: '',
+      requestedModel: req.model?.trim() || undefined,
       cliSessionId: req.provider === 'claude' ? rawId : undefined,
       turnCount: 0,
       turnWaiters: [],
@@ -210,8 +223,8 @@ export class ManagedAgentPool {
       id: crypto.randomUUID(),
       timestamp: new Date().toISOString(),
       kind: 'user',
-      label: 'Prompt',
-      text: truncate(message, 280),
+      label: 'You',
+      text: clampMarkdown(message, 8000),
     };
     this.pushActivity(record, entry);
     record.session.currentTask = truncate(message, 180);
@@ -301,7 +314,7 @@ export class ManagedAgentPool {
   }
 
   private pushActivity(record: ManagedRecord, entry: ActivityEntry) {
-    record.session.recentActivity = [...record.session.recentActivity, entry].slice(-24);
+    record.session.recentActivity = [...record.session.recentActivity, entry].slice(-40);
     record.session.updatedAt = entry.timestamp;
     this.onActivity?.(record.session.id, entry);
   }
@@ -315,14 +328,16 @@ export class ManagedAgentPool {
 
     if (provider === 'claude') {
       bin = getClaudeBin();
+      const modelArgs = record.requestedModel ? ['--model', record.requestedModel] : [];
       if (isFollowUp && record.cliSessionId) {
-        args = ['--resume', record.cliSessionId, '-p', prompt, '--output-format', 'text'];
+        args = ['--resume', record.cliSessionId, ...modelArgs, '-p', prompt, '--output-format', 'text'];
       } else {
         args = [
           '--session-id',
           record.cliSessionId || record.session.rawId,
           '--name',
           name,
+          ...modelArgs,
           '-p',
           prompt,
           '--output-format',
@@ -331,6 +346,7 @@ export class ManagedAgentPool {
       }
     } else if (provider === 'codex') {
       bin = getCodexCliBin();
+      const modelArgs = record.requestedModel ? ['-m', record.requestedModel] : [];
       if (isFollowUp && record.cliSessionId) {
         args = [
           'exec',
@@ -338,6 +354,7 @@ export class ManagedAgentPool {
           record.cliSessionId,
           '--json',
           '--skip-git-repo-check',
+          ...modelArgs,
           prompt,
         ];
       } else {
@@ -349,6 +366,7 @@ export class ManagedAgentPool {
           '--skip-git-repo-check',
           '-C',
           cwd,
+          ...modelArgs,
           prompt,
         ];
       }
@@ -415,7 +433,7 @@ export class ManagedAgentPool {
                   timestamp: new Date().toISOString(),
                   kind: 'assistant',
                   label: 'Codex',
-                  text: truncate(item.text, 400),
+                  text: clampMarkdown(item.text),
                 });
                 this.onChange?.();
               }
@@ -458,7 +476,7 @@ export class ManagedAgentPool {
             timestamp: new Date().toISOString(),
             kind: 'assistant',
             label: provider === 'claude' ? 'Claude' : 'Gemini / Antigravity',
-            text: truncate(finalOut, 500),
+            text: clampMarkdown(finalOut),
           });
         }
         if (code === 0) {

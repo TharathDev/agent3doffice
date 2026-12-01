@@ -344,11 +344,12 @@ export class RoomStore {
   }
 
   spawnManagedAgent(req: SpawnAgentRequest): AgentSession {
-    const agent = this.pool.spawnAgent(req);
-    if (req.name?.trim()) {
-      this.customNames[agent.id] = req.name.trim();
-      this.saveState();
-    }
+    const usedNames = new Set(this.getAgents().map((a) => a.name));
+    const chosenName =
+      req.name?.trim() || pickPresetName(`spawn:${req.provider}:${Date.now()}:${Math.random()}`, usedNames);
+    const agent = this.pool.spawnAgent({ ...req, name: chosenName });
+    this.customNames[agent.id] = chosenName;
+    this.saveState();
     this.emitSnapshot();
     return agent;
   }

@@ -208,7 +208,7 @@ app.post('/api/agents/spawn', async (req, res) => {
   }
   const agent = store.spawnManagedAgent({
     provider: body.provider,
-    name: body.name || `${body.provider}-agent`,
+    name: (body.name || '').trim(),
     role: body.role || 'Specialist',
     cwd: body.cwd || process.cwd(),
     prompt: body.prompt.trim(),
