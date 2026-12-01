@@ -494,6 +494,11 @@ app.post('/api/meeting/end', (req, res) => {
   res.json({ ok: true, meeting: ended });
 });
 
+app.delete('/api/meeting/history/:id', (req, res) => {
+  const ok = store.deleteMeetingRecord(decodeURIComponent(req.params.id));
+  res.json({ ok });
+});
+
 // Sprint Tasks API
 app.post('/api/tasks', (req, res) => {
   const body = req.body as {

@@ -270,6 +270,7 @@ test('RoomStore meeting lifecycle and sprint task CRUD work end-to-end', async (
     assert.equal(reset?.name, presetName);
   }
 
-  // Cleanup created task
+  // Cleanup created task & test meeting record so unit tests don't clutter room-state.json
+  assert.equal(store.deleteMeetingRecord(ended.id), true);
   assert.equal(store.deleteTask(task.id), true);
 });

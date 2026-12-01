@@ -2372,4 +2372,13 @@ export class RoomStore {
     this.emitSnapshot();
     return true;
   }
+
+  deleteMeetingRecord(meetingId: string): boolean {
+    const before = this.meetingHistory.length;
+    this.meetingHistory = this.meetingHistory.filter((m) => m.id !== meetingId);
+    if (this.meetingHistory.length === before) return false;
+    this.saveState();
+    this.emitSnapshot();
+    return true;
+  }
 }

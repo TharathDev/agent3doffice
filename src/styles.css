@@ -1726,7 +1726,7 @@ dialog.modal-dialog::backdrop {
 
 .records-layout {
   display: grid;
-  grid-template-columns: 232px 1fr;
+  grid-template-columns: 276px 1fr;
   grid-template-rows: minmax(0, 1fr);
   gap: 14px;
   height: min(68vh, 620px);
@@ -1870,39 +1870,183 @@ dialog.modal-dialog::backdrop {
   color: var(--text-muted);
 }
 
-.records-list {
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface-inset);
-  overflow-y: auto;
+.records-sidebar {
   display: flex;
   flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-inset);
+  overflow: hidden;
 }
 
-.record-item {
-  text-align: left;
-  padding: 10px 11px;
-  border: none;
+.records-sidebar-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
   border-bottom: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.015);
+  flex-shrink: 0;
+}
+
+.records-search-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--text-muted);
+}
+
+.records-search-wrap:focus-within {
+  border-color: var(--accent);
+}
+
+.records-search-wrap input {
+  flex: 1;
+  min-width: 0;
+  border: none;
   background: transparent;
   color: var(--text);
-  cursor: pointer;
+  font-size: 11.5px;
+  font-family: inherit;
+  outline: none;
+}
+
+.records-search-wrap input::placeholder {
+  color: var(--text-muted);
+}
+
+.records-count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.records-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px;
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 
+.records-empty-filter {
+  padding: 24px 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.record-item {
+  position: relative;
+  text-align: left;
+  padding: 9px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
 .record-item:hover {
-  background: var(--surface-hover);
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.06);
 }
 
 .record-item.is-selected {
-  background: var(--surface-active);
+  background: rgba(217, 119, 87, 0.11);
+  border-color: rgba(217, 119, 87, 0.34);
+}
+
+.record-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.record-avatar-stack {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding-top: 2px;
+}
+
+.record-mini-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  font-weight: 700;
+  color: #111112;
+  letter-spacing: -0.02em;
+  border: 1.5px solid var(--surface-inset);
+}
+
+.record-mini-avatar + .record-mini-avatar {
+  margin-left: -8px;
+}
+
+.record-item-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.record-item-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
 }
 
 .record-title {
   font-size: 12.5px;
   font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.record-time {
+  flex-shrink: 0;
+  font-size: 10px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.record-preview {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1911,9 +2055,55 @@ dialog.modal-dialog::backdrop {
 .record-meta {
   display: flex;
   align-items: center;
-  gap: 5px;
-  font-size: 11px;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 10.5px;
   color: var(--text-muted);
+}
+
+.record-repo-chip {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-family: var(--mono);
+  max-width: 112px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.record-msg-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.record-delete-btn {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms ease, color 120ms ease, background 120ms ease;
+}
+
+.record-item:hover .record-delete-btn,
+.record-item.is-selected .record-delete-btn,
+.record-delete-btn:focus-visible {
+  opacity: 1;
+}
+
+.record-delete-btn:hover:not(:disabled) {
+  color: #f87171;
+  background: rgba(248, 113, 113, 0.12);
+  border-color: rgba(248, 113, 113, 0.3);
 }
 
 .record-detail {
@@ -2168,16 +2358,50 @@ dialog.modal-dialog::backdrop {
   padding: 2px 0;
 }
 
-.chat-system-divider span {
+.chat-system-divider.is-card {
+  justify-content: stretch;
+}
+
+.chat-system-divider > span {
   font-size: 11px;
   color: var(--text-muted);
   background: var(--surface-elevated);
   border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 4px 12px;
+  border-radius: 7px;
+  padding: 5px 12px;
   text-align: center;
-  white-space: pre-line;
-  max-width: 90%;
+  line-height: 1.45;
+  max-width: 92%;
+}
+
+.chat-system-card {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.028);
+  border: 1px solid var(--border);
+  border-left: 2.5px solid var(--accent);
+  text-align: left;
+}
+
+.chat-system-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.chat-system-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  line-height: 1.48;
+  color: var(--text-muted);
+  word-break: break-word;
 }
 
 .chat-pass-row {

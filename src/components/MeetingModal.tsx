@@ -1157,9 +1157,27 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
                     const knownNames = seatedAgents.map((a) => a.name);
 
                     if (isSystem) {
+                      const lines = msg.content.split('\n').filter((l) => l.trim().length > 0);
+                      const isMultiLine = lines.length > 1 || msg.content.length > 100;
                       return (
-                        <div key={msg.id} className="chat-system-divider">
-                          <span>{msg.content}</span>
+                        <div
+                          key={msg.id}
+                          className={`chat-system-divider ${isMultiLine ? 'is-card' : ''}`}
+                        >
+                          {isMultiLine ? (
+                            <div className="chat-system-card">
+                              <strong className="chat-system-title">{lines[0]}</strong>
+                              {lines.length > 1 && (
+                                <div className="chat-system-lines">
+                                  {lines.slice(1).map((line, i) => (
+                                    <div key={i}>{line}</div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <span>{msg.content}</span>
+                          )}
                         </div>
                       );
                     }

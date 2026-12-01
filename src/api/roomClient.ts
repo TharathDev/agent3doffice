@@ -385,6 +385,10 @@ export const roomApi = {
       method: 'POST',
       body: JSON.stringify({ conclusion }),
     }),
+  deleteMeetingRecord: (id: string) =>
+    jsonFetch<{ ok: boolean }>(`/api/meeting/history/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
   createTask: (payload: {
     title: string;
     description?: string;

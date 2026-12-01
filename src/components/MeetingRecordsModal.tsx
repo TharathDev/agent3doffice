@@ -10,6 +10,8 @@ import {
   Loader2,
   MessageSquare,
   RotateCcw,
+  Search,
+  Trash2,
   Users,
 } from 'lucide-react';
 import type { MeetingSession } from '../../shared/types';
@@ -129,8 +131,41 @@ export const MeetingRecordsModal: React.FC<MeetingRecordsModalProps> = ({
 }) => {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [viewTab, setViewTab] = useState<'chat' | 'notes'>('chat');
+  const [searchQuery, setSearchQuery] = useState('');
   const [copiedMd, setCopiedMd] = useState(false);
   const [creatingTasks, setCreatingTasks] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const filteredRecords = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return records;
+    return records.filter((rec) => {
+      const participants = (rec.participantSummary || [])
+        .map((p) => `${p.name} ${p.role}`)
+        .join(' ')
+        .toLowerCase();
+      return (
+        rec.topic.toLowerCase().includes(q) ||
+        (rec.repoName || '').toLowerCase().includes(q) ||
+        (rec.conclusion || '').toLowerCase().includes(q) ||
+        participants.includes(q)
+      );
+    });
+  }, [records, searchQuery]);
+
+  const handleDeleteRecord = async (e: React.MouseEvent, rec: MeetingSession) => {
+    e.stopPropagation();
+    if (deletingId) return;
+    setDeletingId(rec.id);
+    try {
+      await roomApi.deleteMeetingRecord(rec.id);
+      onNotify?.('info', `Deleted meeting chat "${rec.topic}"`);
+    } catch {
+      onNotify?.('error', 'Could not delete meeting chat');
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   useEffect(() => {
     if (!open || records.length === 0) return;
@@ -240,40 +275,106 @@ export const MeetingRecordsModal: React.FC<MeetingRecordsModalProps> = ({
         </div>
       ) : (
         <div className="records-layout">
-          {/* Left Meeting History List */}
-          <div className="records-list scroller">
-            {records.map((rec) => {
-              const isSelected = rec.id === activeRecord?.id;
-              const msgCount = (rec.messages || []).filter((m) => m.senderId !== 'system').length;
-              return (
-                <button
-                  key={rec.id}
-                  type="button"
-                  className={`record-item ${isSelected ? 'is-selected' : ''}`}
-                  onClick={() => {
-                    setSelectedId(rec.id);
-                    setViewTab('chat');
-                  }}
-                >
-                  <strong className="record-title">{rec.topic}</strong>
-                  <div className="record-meta">
-                    <span>{rec.repoName || 'workspace'}</span>
-                    <span>·</span>
-                    <span>{msgCount} msgs</span>
-                    <span>·</span>
-                    <span>
-                      {rec.endedAt
-                        ? new Date(rec.endedAt).toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })
-                        : ''}
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+          {/* Left Group Chats Sidebar */}
+          <aside className="records-sidebar" aria-label="Group meeting chats">
+            <div className="records-sidebar-head">
+              <div className="records-search-wrap">
+                <Search size={12} />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search group chats…"
+                  aria-label="Search meeting chats"
+                />
+              </div>
+              <span className="records-count-pill">{filteredRecords.length}</span>
+            </div>
+
+            <div className="records-list scroller">
+              {filteredRecords.length === 0 ? (
+                <div className="records-empty-filter">No matching chats</div>
+              ) : (
+                filteredRecords.map((rec) => {
+                  const isSelected = rec.id === activeRecord?.id;
+                  const nonSys = (rec.messages || []).filter((m) => m.senderId !== 'system');
+                  const msgCount = nonSys.length;
+                  const lastMsg = nonSys[nonSys.length - 1];
+                  const rawPreview = lastMsg
+                    ? `${lastMsg.senderName}: ${stripRoundPrefix(lastMsg.content)}`
+                    : rec.conclusion || rec.agenda || 'Ended meeting';
+                  const preview = rawPreview.replace(/\s+/g, ' ').trim();
+                  const squad = (rec.participantSummary || []).slice(0, 3);
+                  const timeStr = rec.endedAt
+                    ? new Date(rec.endedAt).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })
+                    : '';
+
+                  return (
+                    <div
+                      key={rec.id}
+                      role="button"
+                      tabIndex={0}
+                      className={`record-item ${isSelected ? 'is-selected' : ''}`}
+                      onClick={() => {
+                        setSelectedId(rec.id);
+                        setViewTab('chat');
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelectedId(rec.id);
+                          setViewTab('chat');
+                        }
+                      }}
+                    >
+                      <div className="record-avatar-stack" aria-hidden="true">
+                        {squad.length > 0 ? (
+                          squad.map((p, i) => (
+                            <span
+                              key={`${p.name}-${i}`}
+                              className="record-mini-avatar"
+                              style={{ background: PROVIDER_COLORS[p.provider].primary }}
+                            >
+                              {initialsFor(p.name)}
+                            </span>
+                          ))
+                        ) : (
+                          <span className="record-mini-avatar" style={{ background: '#d4a146' }}>
+                            GM
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="record-item-body">
+                        <div className="record-item-top">
+                          <strong className="record-title">{rec.topic}</strong>
+                          <time className="record-time">{timeStr}</time>
+                        </div>
+                        <p className="record-preview">{preview}</p>
+                        <div className="record-meta">
+                          <span className="record-repo-chip">{rec.repoName || 'workspace'}</span>
+                          <span className="record-msg-count">{msgCount} msgs</span>
+                          <button
+                            type="button"
+                            className="record-delete-btn"
+                            disabled={deletingId === rec.id}
+                            title={`Delete "${rec.topic}"`}
+                            aria-label={`Delete meeting chat ${rec.topic}`}
+                            onClick={(e) => void handleDeleteRecord(e, rec)}
+                          >
+                            <Trash2 size={11} />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </aside>
 
           {/* Right Conversation Column (matching live Group Meeting Chat format) */}
           {activeRecord && (
@@ -355,9 +456,27 @@ export const MeetingRecordsModal: React.FC<MeetingRecordsModalProps> = ({
                 <div className="claw-chat-feed scroller" aria-label="Archived meeting conversation">
                   {activeRecord.messages.map((msg) => {
                     if (msg.senderId === 'system') {
+                      const lines = msg.content.split('\n').filter((l) => l.trim().length > 0);
+                      const isMultiLine = lines.length > 1 || msg.content.length > 100;
                       return (
-                        <div key={msg.id} className="chat-system-divider">
-                          <span>{msg.content}</span>
+                        <div
+                          key={msg.id}
+                          className={`chat-system-divider ${isMultiLine ? 'is-card' : ''}`}
+                        >
+                          {isMultiLine ? (
+                            <div className="chat-system-card">
+                              <strong className="chat-system-title">{lines[0]}</strong>
+                              {lines.length > 1 && (
+                                <div className="chat-system-lines">
+                                  {lines.slice(1).map((line, i) => (
+                                    <div key={i}>{line}</div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <span>{msg.content}</span>
+                          )}
                         </div>
                       );
                     }
