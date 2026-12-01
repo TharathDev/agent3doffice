@@ -19,6 +19,10 @@ Major redesign of the 3D office and meeting experience.
 - Performance: coalesced snapshot broadcasts, WebSocket heartbeat/backpressure, reconnect backoff,
   low-priority snapshot rendering, code-split vendor chunks and lazy modals.
 
+## npm `agent3doffice` 1.1.1
+
+- README now documents the production website, with new screenshots.
+
 ## npm `agent3doffice` 1.1.0
 
 ### Added

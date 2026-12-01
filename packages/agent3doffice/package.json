@@ -1,6 +1,6 @@
 {
   "name": "agent3doffice",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Watch your local Claude Code, Codex & Gemini agents work in a live 3D isometric office and run multi-agent ClawChat meetings — zero cloud backend.",
   "keywords": [
     "ai",
