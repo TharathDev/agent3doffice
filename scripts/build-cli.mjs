@@ -23,5 +23,10 @@ fs.cpSync(path.join(srcDist, 'shared'), path.join(cliDist, 'shared'), {
   recursive: true,
 });
 
+// Ship license + legal text inside the npm tarball (single source of truth lives at repo root).
+for (const file of ['LICENSE', 'LEGAL.md']) {
+  fs.copyFileSync(path.join(root, file), path.join(cliDir, file));
+}
+
 fs.chmodSync(cliBin, 0o755);
 console.log('[build:cli] Built lightweight npm package in packages/agent3doffice');

@@ -58,3 +58,14 @@ npx agent3doffice
 
 - **Node.js `>= 22.5.0`**
 - **Chrome, Edge, Arc, or Brave** for direct `https://` → `http://127.0.0.1` loopback connections *(for Safari or remote devices, connect through a private Tailscale Serve or Cloudflare Tunnel URL inside the **Local Bridge Connection** modal).*
+
+---
+
+## Terms of Use & Privacy
+
+- **Privacy:** Agent 3D Office collects nothing. No accounts, analytics or telemetry; no data is sent to any server we operate. The bridge listens only on `127.0.0.1`, and state is stored on your own machine (`data/`) and in your browser's local storage.
+- **AI tools:** the CLI you choose (Claude Code, Codex, Antigravity/Gemini) sends your prompts and files to its own provider under that provider's terms. This app does not see or forward that traffic.
+- **Your responsibility:** the **Edits** and **Auto** switches let agents modify files and run commands without asking. Use version control and review changes.
+- **License & warranty:** MIT licensed, provided "as is" without warranty.
+
+Full text: [LEGAL.md](https://github.com/TharathDev/agent3doffice/blob/main/LEGAL.md) (or run `npx agent3doffice --legal`). License: [MIT](https://github.com/TharathDev/agent3doffice/blob/main/LICENSE) © TharathDev.

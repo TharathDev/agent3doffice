@@ -1,9 +1,21 @@
 #!/usr/bin/env node
 import os from 'node:os';
 import path from 'node:path';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const DEFAULT_UI_URL = 'https://agent3doffice.space';
 const rawArgs = process.argv.slice(2);
+
+if (rawArgs.includes('--legal') || rawArgs.includes('--terms') || rawArgs.includes('--privacy')) {
+  const legalPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'LEGAL.md');
+  try {
+    console.log(fs.readFileSync(legalPath, 'utf8'));
+  } catch {
+    console.log('Terms & Privacy: https://github.com/TharathDev/agent3doffice/blob/main/LEGAL.md');
+  }
+  process.exit(0);
+}
 
 if (rawArgs.includes('--help') || rawArgs.includes('-h')) {
   console.log(`
@@ -23,7 +35,11 @@ Options:
   --no-auth                Disable pairing token auth (localhost-only dev)
   --no-open                Do not automatically open the browser
   --allow-origin <origins> Extra comma-separated CORS origins
+  --legal                  Print the Terms of Use & Privacy Policy
   -h, --help               Show this help message
+
+Privacy: no data is collected or sent to any server operated by the authors.
+MIT licensed. Run with --legal for the full Terms of Use & Privacy Policy.
 `);
   process.exit(0);
 }

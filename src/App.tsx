@@ -65,6 +65,10 @@ const MeetingModal = lazy(() =>
 const MeetingRecordsModal = lazy(() =>
   import('./components/MeetingRecordsModal').then((m) => ({ default: m.MeetingRecordsModal }))
 );
+const LegalModal = lazy(() =>
+  import('./components/LegalModal').then((m) => ({ default: m.LegalModal }))
+);
+const LEGAL_ACCEPTED_KEY = 'agent-rooms-legal-accepted-v1';
 const RoleProfilesModal = lazy(() =>
   import('./components/RoleProfilesModal').then((m) => ({ default: m.RoleProfilesModal }))
 );
@@ -131,6 +135,15 @@ export const App: React.FC = () => {
   const camSeq = useRef(0);
 
   const [bridgeModalOpen, setBridgeModalOpen] = useState(false);
+  const [legalAccepted, setLegalAccepted] = useState(() => {
+    try {
+      return window.localStorage.getItem(LEGAL_ACCEPTED_KEY) === '1';
+    } catch {
+      return true; // storage unavailable: don't trap the user behind a gate that can't be dismissed
+    }
+  });
+  // Opens automatically on first run; dismissing without agreeing just closes it until next visit.
+  const [legalOpen, setLegalOpen] = useState(!legalAccepted);
   const [meetingModalOpen, setMeetingModalOpen] = useState(false);
   const [recordsOpen, setRecordsOpen] = useState(false);
   const [taskBoardOpen, setTaskBoardOpen] = useState(false);
@@ -691,6 +704,15 @@ export const App: React.FC = () => {
             Room Style
           </button>
 
+          <button
+            type="button"
+            className="btn btn-ghost legal-link-btn"
+            title="Terms of Use & Privacy — nothing leaves your computer"
+            onClick={() => setLegalOpen(true)}
+          >
+            Terms &amp; Privacy
+          </button>
+
           <a
             href="https://github.com/TharathDev/agent3doffice"
             target="_blank"
@@ -1227,6 +1249,22 @@ export const App: React.FC = () => {
 
       {/* Lazy-Loaded Modals */}
       <Suspense fallback={null}>
+        {legalOpen && (
+          <LegalModal
+            open
+            requireAccept={!legalAccepted}
+            onAccept={() => {
+              try {
+                window.localStorage.setItem(LEGAL_ACCEPTED_KEY, '1');
+              } catch {
+                // ignore storage errors
+              }
+              setLegalAccepted(true);
+              setLegalOpen(false);
+            }}
+            onClose={() => setLegalOpen(false)}
+          />
+        )}
         {bridgeModalOpen && (
           <BridgeModal
             open={bridgeModalOpen}

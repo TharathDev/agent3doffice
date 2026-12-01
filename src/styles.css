@@ -5525,3 +5525,35 @@ dialog.modal-dialog::backdrop {
   transition: transform 0.15s ease;
 }
 .edit-access-toggle.is-on .edit-access-thumb { transform: translateX(10px); }
+
+/* Terms of Use & Privacy */
+.legal-tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+.legal-tab {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: transparent;
+  color: #a1a1aa;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.legal-tab.is-active { color: #fff; background: rgba(255, 255, 255, 0.08); }
+.legal-doc { font-size: 13px; line-height: 1.6; color: #d4d4d8; }
+.legal-doc h4 { margin: 16px 0 4px; font-size: 13px; color: #fff; }
+.legal-doc p, .legal-doc ul { margin: 4px 0; }
+.legal-doc ul { padding-left: 18px; }
+.legal-doc code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+}
+.legal-lead {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(74, 222, 128, 0.08);
+  border: 1px solid rgba(74, 222, 128, 0.3);
+}
+.legal-actions { display: flex; justify-content: flex-end; margin-top: 16px; }
+.legal-link-btn { font-size: 11px; }

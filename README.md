@@ -58,3 +58,14 @@ npm run typecheck  # Type-check client and server
 npm test           # Run Node test suite
 npm run build:cli  # Assemble lightweight packages/agent3doffice npm package
 ```
+
+---
+
+## Terms of Use & Privacy
+
+- **Privacy:** Agent 3D Office collects nothing. No accounts, analytics or telemetry; no data is sent to any server we operate. The bridge listens only on `127.0.0.1`, and state is stored on your own machine (`data/`) and in your browser's local storage.
+- **AI tools:** the CLI you choose (Claude Code, Codex, Antigravity/Gemini) sends your prompts and files to its own provider under that provider's terms. This app does not see or forward that traffic.
+- **Your responsibility:** the **Edits** and **Auto** switches let agents modify files and run commands without asking. Use version control and review changes.
+- **License & warranty:** MIT licensed, provided "as is" without warranty.
+
+Full text: [LEGAL.md](LEGAL.md) (or run `npx agent3doffice --legal`). License: [MIT](LICENSE) © TharathDev.
