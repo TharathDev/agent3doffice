@@ -3679,9 +3679,10 @@ dialog.modal-dialog::backdrop {
   cursor: pointer;
 }
 
-.role-model-input {
-  width: 176px;
-  flex: 0 0 176px;
+.role-model-input,
+.role-model-select {
+  width: 242px;
+  flex: 0 0 242px;
   height: 28px;
   padding: 0 8px;
   border-radius: 6px;
@@ -3689,6 +3690,44 @@ dialog.modal-dialog::backdrop {
   background: #0e0f13;
   color: var(--text);
   font-size: 11.5px;
+  cursor: pointer;
+}
+
+.role-model-select:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.effort-seg.is-disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.effort-seg.is-disabled .effort-btn {
+  cursor: not-allowed;
+}
+
+.role-modal-footer {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.role-catalog-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.role-catalog-counts {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.role-footer-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .effort-seg {

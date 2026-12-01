@@ -5,6 +5,7 @@ import type {
   MeetingMode,
   MeetingRoleSpec,
   MeetingSession,
+  ProviderModelCatalog,
   RoomSnapshot,
   ServerWsEvent,
   SpawnAgentRequest,
@@ -229,6 +230,10 @@ export const roomApi = {
   getHealth: () => probeBridgeHealth(),
   getSnapshot: () => jsonFetch<RoomSnapshot>('/api/snapshot'),
   refresh: () => jsonFetch<RoomSnapshot>('/api/refresh', { method: 'POST' }),
+  getProviderModels: (forceRefresh = false) =>
+    jsonFetch<ProviderModelCatalog>(
+      `/api/providers/models${forceRefresh ? '?refresh=1' : ''}`
+    ),
   ensureFolder: (folderPath: string, createIfMissing = false) =>
     jsonFetch<{ ok: boolean; path: string; created: boolean }>('/api/system/ensure-folder', {
       method: 'POST',

@@ -192,6 +192,25 @@ export interface SpawnAgentRequest {
   launchMode?: 'managed' | 'terminal';
 }
 
+export interface ProviderModelOption {
+  /** Exact CLI model ID/slug passed to --model / -m */
+  id: string;
+  /** Human-friendly display name from the provider catalog */
+  label: string;
+  /** Whether the CLI accepts --effort / model_reasoning_effort for this model */
+  supportsEffort: boolean;
+  /** Optional group marker ('main' | 'more') */
+  section?: 'main' | 'more';
+}
+
+export interface ProviderModelCatalog {
+  claude: ProviderModelOption[];
+  codex: ProviderModelOption[];
+  gemini: ProviderModelOption[];
+  sources: Record<AgentProvider, string>;
+  refreshedAt: string;
+}
+
 export type ServerWsEvent =
   | { type: 'snapshot'; payload: RoomSnapshot }
   | { type: 'meeting:message'; payload: MeetingMessage }

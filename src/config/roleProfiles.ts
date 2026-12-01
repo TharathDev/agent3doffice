@@ -1,4 +1,8 @@
-import type { AgentProvider, ReasoningEffort } from '../../shared/types';
+import type {
+  AgentProvider,
+  ProviderModelOption,
+  ReasoningEffort,
+} from '../../shared/types';
 
 export interface RoleProfile {
   id: string;
@@ -10,31 +14,30 @@ export interface RoleProfile {
   skills: string[];
   /** User-configurable AI engine */
   provider: AgentProvider;
-  /** User-configurable exact CLI model alias or ID; empty string uses CLI default */
+  /** User-configurable exact CLI model ID; empty string uses the CLI default */
   model: string;
   /** User-configurable reasoning effort */
   effort: ReasoningEffort;
 }
 
-export const MODEL_SUGGESTIONS: Record<AgentProvider, Array<{ value: string; label: string }>> = {
+/** Verified fallback model list used until `/api/providers/models` responds */
+export const FALLBACK_PROVIDER_MODELS: Record<AgentProvider, ProviderModelOption[]> = {
   claude: [
-    { value: '', label: 'CLI Default' },
-    { value: 'sonnet', label: 'sonnet (Balanced)' },
-    { value: 'opus', label: 'opus (Deep Reasoning)' },
-    { value: 'haiku', label: 'haiku (Fast)' },
+    { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', supportsEffort: true, section: 'main' },
+    { id: 'claude-opus-5-5', label: 'Opus 5.5', supportsEffort: true, section: 'main' },
+    { id: 'claude-fable-5-2', label: 'Fable 5.2', supportsEffort: true, section: 'main' },
+    { id: 'claude-haiku-5-5', label: 'Haiku 5.5', supportsEffort: true, section: 'main' },
   ],
   codex: [
-    { value: '', label: 'CLI Default' },
-    { value: 'gpt-5-codex', label: 'gpt-5-codex' },
-    { value: 'o3', label: 'o3 (Deep Reasoning)' },
-    { value: 'o4-mini', label: 'o4-mini (Fast)' },
+    { id: 'gpt-6.2-sol', label: 'GPT-6.2-Sol', supportsEffort: true, section: 'main' },
+    { id: 'gpt-6.2-astra', label: 'GPT-6.2-Astra', supportsEffort: true, section: 'main' },
+    { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', supportsEffort: true, section: 'main' },
+    { id: 'gpt-6.1-sol', label: 'GPT-6.1-Sol', supportsEffort: true, section: 'main' },
   ],
   gemini: [
-    { value: '', label: 'CLI Default' },
-    { value: 'gemini-4-neon-high', label: 'gemini-4-neon-high' },
-    { value: 'gemini-4-neon-medium', label: 'gemini-4-neon-medium' },
-    { value: 'gemini-4-carbon-medium', label: 'gemini-4-carbon-medium' },
-    { value: 'gemini-4-hydrogen-high', label: 'gemini-4-hydrogen-high' },
+    { id: 'gemini-4-neon', label: 'Gemini 4 Neon', supportsEffort: true, section: 'main' },
+    { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', supportsEffort: true, section: 'main' },
+    { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', supportsEffort: true, section: 'main' },
   ],
 };
 
@@ -47,7 +50,7 @@ export const DEFAULT_ROLE_PROFILES: RoleProfile[] = [
       'Senior software developer who implements features end-to-end, writes clean maintainable code, debugs root causes, and delivers verified builds.',
     skills: ['Feature Implementation', 'API & UI Engineering', 'Refactoring', 'Root-Cause Debugging'],
     provider: 'claude',
-    model: 'sonnet',
+    model: 'claude-sonnet-5-5',
     effort: 'medium',
   },
   {
@@ -58,7 +61,7 @@ export const DEFAULT_ROLE_PROFILES: RoleProfile[] = [
       'Quality assurance specialist who reviews changes against specs and coding standards, hunts regressions, and validates release readiness.',
     skills: ['Spec & Code Review', 'Regression Checks', 'Acceptance Criteria', 'Release Quality Gate'],
     provider: 'claude',
-    model: 'opus',
+    model: 'claude-opus-5-5',
     effort: 'high',
   },
   {
@@ -69,7 +72,7 @@ export const DEFAULT_ROLE_PROFILES: RoleProfile[] = [
       'Hands-on test engineer focused on writing unit, integration, and end-to-end tests, reproducing bugs reliably, and exercising tricky edge cases.',
     skills: ['Unit & Integration Tests', 'E2E Verification', 'Bug Reproduction', 'Edge-Case Coverage'],
     provider: 'codex',
-    model: 'gpt-5-codex',
+    model: 'gpt-6.2-sol',
     effort: 'medium',
   },
   {
@@ -80,7 +83,7 @@ export const DEFAULT_ROLE_PROFILES: RoleProfile[] = [
       'Infrastructure and delivery specialist managing CI/CD pipelines, Docker containers, cloud deployments, environment config, and reliability.',
     skills: ['CI/CD Pipelines', 'Docker & Build Infra', 'Cloud Deployment', 'Logging & Reliability'],
     provider: 'gemini',
-    model: 'gemini-4-neon-medium',
+    model: 'gemini-4-neon',
     effort: 'medium',
   },
   {
@@ -91,7 +94,7 @@ export const DEFAULT_ROLE_PROFILES: RoleProfile[] = [
       'Application security engineer auditing auth boundaries, injection & XSS vectors, secrets handling, dependency risks, and secure hardening.',
     skills: ['OWASP & Threat Audit', 'Auth & Access Control', 'Secrets & Injection Scan', 'Hardening Fixes'],
     provider: 'codex',
-    model: 'o3',
+    model: 'gpt-6.2-astra',
     effort: 'high',
   },
 ];
@@ -102,7 +105,7 @@ interface SavedRolePreference {
   effort: ReasoningEffort;
 }
 
-const STORAGE_KEY = 'agent-rooms-role-prefs-v2';
+const STORAGE_KEY = 'agent-rooms-role-prefs-v3';
 
 export function loadRoleProfiles(): RoleProfile[] {
   if (typeof window === 'undefined') return DEFAULT_ROLE_PROFILES;

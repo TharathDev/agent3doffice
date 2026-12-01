@@ -12,6 +12,7 @@ import { repoNameFromPath, truncate } from '../discovery/helpers.js';
 import { getClaudeBin } from '../discovery/claudeAdapter.js';
 import { getCodexCliBin } from '../discovery/codexAdapter.js';
 import { getAgyBin } from '../discovery/geminiAdapter.js';
+import { resolveAgyModelArgs } from '../discovery/modelCatalog.js';
 
 interface ManagedRecord {
   session: AgentSession;
@@ -341,7 +342,12 @@ export class ManagedAgentPool {
     if (provider === 'claude') {
       bin = getClaudeBin();
       const modelArgs = record.requestedModel ? ['--model', record.requestedModel] : [];
-      const effortArgs = record.requestedEffort ? ['--effort', record.requestedEffort] : [];
+      const claudeSupportsEffort =
+        !record.requestedModel || !/^claude-haiku-4-5/i.test(record.requestedModel);
+      const effortArgs =
+        record.requestedEffort && claudeSupportsEffort
+          ? ['--effort', record.requestedEffort]
+          : [];
       if (isFollowUp && record.cliSessionId) {
         args = [
           '--resume',
@@ -400,16 +406,17 @@ export class ManagedAgentPool {
       }
     } else {
       bin = getAgyBin();
-      const modelArgs = record.requestedModel ? ['--model', record.requestedModel] : [];
-      const effortArgs = record.requestedEffort ? ['--effort', record.requestedEffort] : [];
+      const agyModelAndEffortArgs = resolveAgyModelArgs(
+        record.requestedModel,
+        record.requestedEffort
+      );
       if (isFollowUp && record.cliSessionId) {
         args = [
           '--add-dir',
           cwd,
           '--conversation',
           record.cliSessionId,
-          ...modelArgs,
-          ...effortArgs,
+          ...agyModelAndEffortArgs,
           '-p',
           prompt,
           '--output-format',
@@ -419,8 +426,7 @@ export class ManagedAgentPool {
         args = [
           '--add-dir',
           cwd,
-          ...modelArgs,
-          ...effortArgs,
+          ...agyModelAndEffortArgs,
           '-p',
           prompt,
           '--output-format',

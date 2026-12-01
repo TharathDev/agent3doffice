@@ -20,6 +20,7 @@ import {
   isAuthorizedBridgeRequest,
   parseBridgeCliArgs,
 } from './bridgeAuth.js';
+import { discoverProviderModels } from './discovery/modelCatalog.js';
 import { MeetingAlreadyActiveError, RoomStore } from './scrum/roomStore.js';
 
 const cli = parseBridgeCliArgs(process.argv.slice(2), process.env);
@@ -164,6 +165,19 @@ app.post('/api/system/pick-folder', (_req, res) => {
       res.json({ ok: true, path: picked });
     }
   );
+});
+
+app.get('/api/providers/models', async (req, res) => {
+  const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+  try {
+    const catalog = await discoverProviderModels(forceRefresh);
+    res.json(catalog);
+  } catch (err) {
+    res.status(500).json({
+      ok: false,
+      detail: err instanceof Error ? err.message : 'Failed to discover provider models',
+    });
+  }
 });
 
 app.post('/api/agents/dispatch', async (req, res) => {
