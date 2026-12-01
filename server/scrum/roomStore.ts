@@ -210,9 +210,24 @@ export class RoomStore {
     try {
       if (fs.existsSync(STATE_FILE)) {
         const parsed = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')) as Partial<PersistedState>;
-        // Start without stale active meetings whose temporary specialist processes are no longer alive
         this.meeting = null;
         this.meetingHistory = Array.isArray(parsed.meetingHistory) ? parsed.meetingHistory : [];
+        // If a meeting was active when the server stopped/restarted, preserve it in history
+        // so the user never loses the chat thread and can Gather & Resume it immediately.
+        if (parsed.meeting && parsed.meeting.id) {
+          const archived: MeetingSession = {
+            ...parsed.meeting,
+            active: false,
+            roundtableRunning: false,
+            activeSpeakerId: null,
+            pendingReplies: [],
+            endedAt: parsed.meeting.endedAt || new Date().toISOString(),
+          };
+          this.meetingHistory = [
+            archived,
+            ...this.meetingHistory.filter((m) => m.id !== archived.id),
+          ].slice(0, 30);
+        }
         this.tasks = Array.isArray(parsed.tasks) ? parsed.tasks : [];
         this.customRoles = parsed.customRoles ?? {};
         this.customNames = parsed.customNames ?? {};
