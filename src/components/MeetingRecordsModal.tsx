@@ -2,8 +2,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   Clock,
+  Copy,
+  Download,
   FileText,
   FolderGit2,
+  ListPlus,
   Loader2,
   MessageSquare,
   RotateCcw,
@@ -11,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { MeetingSession } from '../../shared/types';
 import { PROVIDER_COLORS } from '../scene/roomLayout';
+import { roomApi } from '../api/roomClient';
 import { ChatMessageBody } from './ChatMessageBody';
 import { ModalDialog } from './ModalDialog';
 
@@ -21,7 +25,85 @@ interface MeetingRecordsModalProps {
   hasActiveMeeting?: boolean;
   resumingMeetingId?: string | null;
   onResumeMeeting?: (meetingId: string) => void;
+  onOpenTasks?: () => void;
+  onNotify?: (level: 'info' | 'success' | 'warn' | 'error', text: string) => void;
   onClose: () => void;
+}
+
+function buildMeetingMarkdown(rec: MeetingSession): string {
+  const lines: string[] = [
+    `# ${rec.topic}`,
+    '',
+    `- **Date**: ${new Date(rec.endedAt || rec.startedAt).toLocaleString()}`,
+    rec.repoName ? `- **Workspace**: \`${rec.repoName}\`${rec.cwd ? ` (\`${rec.cwd}\`)` : ''}` : '',
+    rec.participantSummary?.length
+      ? `- **Participants**: GM (Host), ${rec.participantSummary
+          .map((p) => `${p.name} (${p.role} · ${p.provider})`)
+          .join(', ')}`
+      : '',
+    '',
+    '## Conclusion',
+    '',
+    rec.conclusion?.trim() || '_No conclusion summary recorded._',
+    '',
+    '## Transcript',
+    '',
+  ];
+
+  for (const msg of rec.messages || []) {
+    if (msg.senderId === 'system') continue;
+    const tag = [msg.role, msg.round ? `R${msg.round}` : '', msg.executionStep ? `Step ${msg.executionStep.index}/${msg.executionStep.total}` : '']
+      .filter(Boolean)
+      .join(' · ');
+    lines.push(`### ${msg.senderName}${tag ? ` (${tag})` : ''}`);
+    lines.push('');
+    lines.push(stripRoundPrefix(msg.content));
+    lines.push('');
+  }
+
+  return lines.filter((l, idx) => !(l === '' && lines[idx - 1] === '')).join('\n');
+}
+
+function extractActionItems(rec: MeetingSession): Array<{ title: string; description: string }> {
+  const items: Array<{ title: string; description: string }> = [];
+  const conclusion = rec.conclusion || '';
+  for (const rawLine of conclusion.split('\n')) {
+    const line = rawLine.trim();
+    const bullet = line.match(/^(?:[-*•]|\d+[.)])\s+(.+)$/);
+    if (!bullet) continue;
+    const text = bullet[1].replace(/\*\*/g, '').trim();
+    if (text.length < 6) continue;
+    if (/^(topic|date|workspace|participants|mode):/i.test(text)) continue;
+    items.push({
+      title: text.length > 96 ? `${text.slice(0, 93).trimEnd()}…` : text,
+      description: `From meeting "${rec.topic}" (${rec.repoName || 'workspace'}): ${text}`,
+    });
+    if (items.length >= 6) break;
+  }
+
+  if (items.length === 0 && rec.participantSummary?.length) {
+    for (const p of rec.participantSummary.slice(0, 5)) {
+      const lastMsg = [...(rec.messages || [])]
+        .reverse()
+        .find((m) => m.senderName === p.name && m.senderId !== 'system' && m.kind !== 'pass');
+      const snippet = lastMsg
+        ? stripRoundPrefix(lastMsg.content).replace(/\s+/g, ' ').trim().slice(0, 140)
+        : `Follow up on "${rec.topic}" as ${p.role}`;
+      items.push({
+        title: `[${p.role}] ${rec.topic}`.slice(0, 96),
+        description: `${p.name} (${p.role}): ${snippet}`,
+      });
+    }
+  }
+
+  if (items.length === 0) {
+    items.push({
+      title: `Follow up: ${rec.topic}`.slice(0, 96),
+      description: `Action item created from concluded meeting "${rec.topic}".`,
+    });
+  }
+
+  return items;
 }
 
 function stripRoundPrefix(text: string): string {
@@ -41,10 +123,14 @@ export const MeetingRecordsModal: React.FC<MeetingRecordsModalProps> = ({
   hasActiveMeeting = false,
   resumingMeetingId = null,
   onResumeMeeting,
+  onOpenTasks,
+  onNotify,
   onClose,
 }) => {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [viewTab, setViewTab] = useState<'chat' | 'notes'>('chat');
+  const [copiedMd, setCopiedMd] = useState(false);
+  const [creatingTasks, setCreatingTasks] = useState(false);
 
   useEffect(() => {
     if (!open || records.length === 0) return;
@@ -77,6 +163,64 @@ export const MeetingRecordsModal: React.FC<MeetingRecordsModalProps> = ({
     if (!activeRecord) return 0;
     return (activeRecord.messages || []).filter((m) => m.senderId !== 'system').length;
   }, [activeRecord]);
+
+  const handleCopyMarkdown = async () => {
+    if (!activeRecord) return;
+    try {
+      await navigator.clipboard.writeText(buildMeetingMarkdown(activeRecord));
+      setCopiedMd(true);
+      onNotify?.('success', 'Meeting note copied as Markdown.');
+      window.setTimeout(() => setCopiedMd(false), 1800);
+    } catch {
+      onNotify?.('error', 'Could not copy to clipboard.');
+    }
+  };
+
+  const handleDownloadMarkdown = () => {
+    if (!activeRecord) return;
+    const md = buildMeetingMarkdown(activeRecord);
+    const slug =
+      activeRecord.topic
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
+        .slice(0, 48) || 'meeting-note';
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${slug}.md`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    onNotify?.('success', `Downloaded ${slug}.md`);
+  };
+
+  const handleCreateSprintTasks = async () => {
+    if (!activeRecord || creatingTasks) return;
+    setCreatingTasks(true);
+    try {
+      const items = extractActionItems(activeRecord);
+      for (const item of items) {
+        await roomApi.createTask({
+          title: item.title,
+          description: item.description,
+          priority: 'medium',
+          status: 'backlog',
+        });
+      }
+      onNotify?.(
+        'success',
+        `Created ${items.length} sprint task${items.length === 1 ? '' : 's'} on the Task Board.`
+      );
+      onOpenTasks?.();
+    } catch (err) {
+      onNotify?.('error', err instanceof Error ? err.message : 'Failed to create sprint tasks');
+    } finally {
+      setCreatingTasks(false);
+    }
+  };
 
   return (
     <ModalDialog
@@ -312,6 +456,37 @@ export const MeetingRecordsModal: React.FC<MeetingRecordsModalProps> = ({
                 </div>
               ) : (
                 <div className="record-notes-pane scroller">
+                  <div className="record-export-bar">
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-xs"
+                      onClick={() => void handleCopyMarkdown()}
+                    >
+                      {copiedMd ? <Check size={12} /> : <Copy size={12} />}
+                      {copiedMd ? 'Copied' : 'Copy Markdown'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-xs"
+                      onClick={handleDownloadMarkdown}
+                    >
+                      <Download size={12} />
+                      Download .md
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-xs"
+                      disabled={creatingTasks}
+                      onClick={() => void handleCreateSprintTasks()}
+                    >
+                      {creatingTasks ? (
+                        <Loader2 size={12} className="spin" />
+                      ) : (
+                        <ListPlus size={12} />
+                      )}
+                      {creatingTasks ? 'Creating Tasks…' : 'Send Action Items to Tasks'}
+                    </button>
+                  </div>
                   <section className="record-section">
                     <h3 className="section-heading">Conclusion Summary</h3>
                     <div className="conclusion-box">

@@ -1027,6 +1027,12 @@ export const App: React.FC = () => {
         hasActiveMeeting={Boolean(snapshot.meeting?.active)}
         resumingMeetingId={resumingMeetingId}
         onResumeMeeting={(id) => void handleResumeMeeting(id)}
+        onOpenTasks={() => {
+          setRecordsOpen(false);
+          setSelectedRecordId(null);
+          setTaskBoardOpen(true);
+        }}
+        onNotify={notify}
         onClose={() => {
           setRecordsOpen(false);
           setSelectedRecordId(null);
