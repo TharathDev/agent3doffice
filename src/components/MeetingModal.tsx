@@ -743,11 +743,13 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
                               })}
                             </time>
                           </div>
-                          <ChatMessageBody
-                            text={msg.content}
-                            mentionNames={knownNames}
-                            onClickMention={insertMention}
-                          />
+                          <div className="claw-msg-bubble">
+                            <ChatMessageBody
+                              text={msg.content}
+                              mentionNames={knownNames}
+                              onClickMention={insertMention}
+                            />
+                          </div>
                         </div>
                       </article>
                     );

@@ -287,7 +287,9 @@ export const MeetingRecordsModal: React.FC<MeetingRecordsModalProps> = ({
                               })}
                             </time>
                           </div>
-                          <ChatMessageBody text={msg.content} mentionNames={knownMentionNames} />
+                          <div className="claw-msg-bubble">
+                            <ChatMessageBody text={msg.content} mentionNames={knownMentionNames} />
+                          </div>
                         </div>
                       </article>
                     );
