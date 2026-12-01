@@ -14,6 +14,8 @@ interface AgentRoomSceneProps {
   agents: AgentSession[];
   meeting: MeetingSession | null;
   theme: RoomThemeConfig;
+  doorOpenUntil: number;
+  enteringAgentIds: Set<string>;
   selectedAgentId: string | null;
   cameraGoal: CameraGoal | null;
   spinPercent: number;
@@ -26,6 +28,8 @@ export const AgentRoomScene: React.FC<AgentRoomSceneProps> = ({
   agents,
   meeting,
   theme,
+  doorOpenUntil,
+  enteringAgentIds,
   selectedAgentId,
   cameraGoal,
   spinPercent,
@@ -83,7 +87,7 @@ export const AgentRoomScene: React.FC<AgentRoomSceneProps> = ({
           shadow-bias={-0.0004}
         />
 
-        <StudioEnvironment meeting={meeting} theme={theme} />
+        <StudioEnvironment meeting={meeting} theme={theme} doorOpenUntil={doorOpenUntil} />
 
         {/* Warm Wooden Desks & Rolling Office Chairs */}
         {desks.map((slot) => {
@@ -122,6 +126,7 @@ export const AgentRoomScene: React.FC<AgentRoomSceneProps> = ({
             targetRotationY={p.targetRotationY}
             selected={p.agent.id === selectedAgentId}
             isSpeaking={Boolean(meeting?.active && meeting.activeSpeakerId === p.agent.id)}
+            enterFromDoor={enteringAgentIds.has(p.agent.id)}
             onSelect={(id) => onSelectAgent(id, p.targetPosition)}
           />
         ))}

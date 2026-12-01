@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Bot, Terminal } from 'lucide-react';
-import type { AgentProvider } from '../../shared/types';
+import type { AgentProvider, AgentSession } from '../../shared/types';
 import { roomApi } from '../api/roomClient';
 import { ModalDialog } from './ModalDialog';
 
@@ -9,6 +9,7 @@ interface SpawnAgentModalProps {
   defaultCwd: string;
   recentWorkspaces: string[];
   onClose: () => void;
+  onAgentSpawned?: (agent: AgentSession) => void;
   onNotify: (level: 'info' | 'success' | 'warn' | 'error', text: string) => void;
 }
 
@@ -17,6 +18,7 @@ export const SpawnAgentModal: React.FC<SpawnAgentModalProps> = ({
   defaultCwd,
   recentWorkspaces,
   onClose,
+  onAgentSpawned,
   onNotify,
 }) => {
   const [provider, setProvider] = useState<AgentProvider>('claude');
@@ -50,11 +52,15 @@ export const SpawnAgentModal: React.FC<SpawnAgentModalProps> = ({
         cwd: cwd.trim() || defaultCwd,
         prompt: prompt.trim(),
       });
-      onNotify(
-        'success',
-        res.detail ||
-          `Started new ${provider.toUpperCase()} session "${name.trim() || provider}"`
-      );
+      if (res.agent && onAgentSpawned) {
+        onAgentSpawned(res.agent);
+      } else {
+        onNotify(
+          'success',
+          res.detail ||
+            `Started new ${provider.toUpperCase()} session "${name.trim() || provider}"`
+        );
+      }
       setName('');
       setPrompt('');
       onClose();

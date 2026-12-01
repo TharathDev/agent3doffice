@@ -6,6 +6,9 @@ import type { AgentSession } from '../../shared/types';
 import {
   MEETING_DOORWAY_INSIDE,
   MEETING_DOORWAY_OUTSIDE,
+  OFFICE_ENTRANCE_HALL,
+  OFFICE_ENTRANCE_INSIDE,
+  OFFICE_ENTRANCE_OUTSIDE,
   PROVIDER_COLORS,
   REST_DOORWAY_INSIDE,
   REST_DOORWAY_OUTSIDE,
@@ -19,6 +22,7 @@ interface AgentAvatarProps {
   targetRotationY: number;
   selected: boolean;
   isSpeaking?: boolean;
+  enterFromDoor?: boolean;
   onSelect: (agentId: string) => void;
 }
 
@@ -80,6 +84,7 @@ export const AgentAvatar: React.FC<AgentAvatarProps> = ({
   targetRotationY,
   selected,
   isSpeaking = false,
+  enterFromDoor = false,
   onSelect,
 }) => {
   const groupRef = useRef<THREE.Group>(null);
@@ -92,9 +97,22 @@ export const AgentAvatar: React.FC<AgentAvatarProps> = ({
 
   const [hovered, setHovered] = useState(false);
 
-  const currentPos = useRef(new THREE.Vector3(targetPosition.x, 0, targetPosition.z));
-  const currentRotY = useRef(targetRotationY);
-  const waypoints = useRef<THREE.Vector3[]>([]);
+  const currentPos = useRef(
+    enterFromDoor
+      ? new THREE.Vector3(OFFICE_ENTRANCE_OUTSIDE.x, 0, OFFICE_ENTRANCE_OUTSIDE.z)
+      : new THREE.Vector3(targetPosition.x, 0, targetPosition.z)
+  );
+  const currentRotY = useRef(enterFromDoor ? Math.PI : targetRotationY);
+  const isRunningRef = useRef(enterFromDoor);
+  const waypoints = useRef<THREE.Vector3[]>(
+    enterFromDoor
+      ? [
+          new THREE.Vector3(OFFICE_ENTRANCE_INSIDE.x, 0, OFFICE_ENTRANCE_INSIDE.z),
+          new THREE.Vector3(OFFICE_ENTRANCE_HALL.x, 0, OFFICE_ENTRANCE_HALL.z),
+          new THREE.Vector3(targetPosition.x, 0, targetPosition.z),
+        ]
+      : []
+  );
   const lastZone = useRef(agent.zone);
 
   useMemo(() => {
@@ -170,24 +188,29 @@ export const AgentAvatar: React.FC<AgentAvatarProps> = ({
     const delta = Math.min(rawDelta, 0.05);
     const t = clock.getElapsedTime();
     let walking = false;
+    const running = isRunningRef.current;
 
     if (waypoints.current.length > 0) {
       const next = waypoints.current[0];
       const toNext = next.clone().sub(currentPos.current);
       const dist = toNext.length();
-      const speed = 4.6;
+      const speed = running ? 8.4 : 4.6;
       if (dist <= speed * delta + 0.04) {
         currentPos.current.copy(next);
         waypoints.current.shift();
+        if (waypoints.current.length === 0) {
+          isRunningRef.current = false;
+        }
       } else {
         walking = true;
         toNext.normalize().multiplyScalar(speed * delta);
         currentPos.current.add(toNext);
         const moveYaw = Math.atan2(toNext.x, toNext.z);
         currentRotY.current +=
-          shortestAngleDelta(currentRotY.current, moveYaw) * Math.min(1, delta * 10);
+          shortestAngleDelta(currentRotY.current, moveYaw) * Math.min(1, delta * (running ? 14 : 10));
       }
     } else {
+      isRunningRef.current = false;
       currentRotY.current +=
         shortestAngleDelta(currentRotY.current, targetRotationY) * Math.min(1, delta * 8);
     }
@@ -198,12 +221,18 @@ export const AgentAvatar: React.FC<AgentAvatarProps> = ({
     }
 
     if (bodyRef.current) {
-      if (walking) {
+      if (walking && running) {
+        bodyRef.current.position.y = 0.08 + Math.abs(Math.sin(t * 18)) * 0.13;
+        bodyRef.current.rotation.x += (0.18 - bodyRef.current.rotation.x) * Math.min(1, delta * 12);
+      } else if (walking) {
         bodyRef.current.position.y = 0.06 + Math.abs(Math.sin(t * 11)) * 0.08;
+        bodyRef.current.rotation.x += (0.04 - bodyRef.current.rotation.x) * Math.min(1, delta * 10);
       } else if (agent.zone === 'attention' || agent.status === 'waiting') {
         bodyRef.current.position.y = 0.04 + Math.max(0, Math.sin(t * 5.2)) * 0.09;
+        bodyRef.current.rotation.x += (0 - bodyRef.current.rotation.x) * Math.min(1, delta * 10);
       } else {
         bodyRef.current.position.y = 0.04 + Math.sin(t * 2 + currentPos.current.x) * 0.012;
+        bodyRef.current.rotation.x += (0 - bodyRef.current.rotation.x) * Math.min(1, delta * 10);
       }
     }
 
@@ -224,7 +253,11 @@ export const AgentAvatar: React.FC<AgentAvatarProps> = ({
     }
 
     if (leftArmRef.current && rightArmRef.current) {
-      if (walking) {
+      if (walking && running) {
+        leftArmRef.current.rotation.x = Math.sin(t * 18) * 1.05;
+        rightArmRef.current.rotation.x = -Math.sin(t * 18) * 1.05;
+        rightArmRef.current.rotation.z = 0;
+      } else if (walking) {
         leftArmRef.current.rotation.x = Math.sin(t * 11) * 0.6;
         rightArmRef.current.rotation.x = -Math.sin(t * 11) * 0.6;
         rightArmRef.current.rotation.z = 0;
@@ -249,7 +282,10 @@ export const AgentAvatar: React.FC<AgentAvatarProps> = ({
     }
 
     if (leftLegRef.current && rightLegRef.current) {
-      if (walking) {
+      if (walking && running) {
+        leftLegRef.current.rotation.x = -Math.sin(t * 18) * 0.92;
+        rightLegRef.current.rotation.x = Math.sin(t * 18) * 0.92;
+      } else if (walking) {
         leftLegRef.current.rotation.x = -Math.sin(t * 11) * 0.55;
         rightLegRef.current.rotation.x = Math.sin(t * 11) * 0.55;
       } else {

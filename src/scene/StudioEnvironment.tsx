@@ -1,5 +1,7 @@
-import React from 'react';
+import React, { useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
 import { Text } from '@react-three/drei';
+import * as THREE from 'three';
 import type { MeetingSession } from '../../shared/types';
 import { MEETING_TABLE_CENTER } from './roomLayout';
 import { PixelWallArt } from './PixelWallArt';
@@ -487,10 +489,108 @@ function CoffeeBar({ position }: { position: [number, number, number] }) {
   );
 }
 
+function EntranceVestibule({
+  wallColor,
+  trimColor,
+  doorOpenUntil,
+}: {
+  wallColor: string;
+  trimColor: string;
+  doorOpenUntil: number;
+}) {
+  const doorPivotRef = useRef<THREE.Group>(null);
+  const currentAngle = useRef(0);
+
+  useFrame((_, rawDelta) => {
+    const delta = Math.min(rawDelta, 0.05);
+    const shouldOpen = Date.now() < doorOpenUntil;
+    const targetAngle = shouldOpen ? 1.42 : 0; // swings briskly inward (~81°) when a new agent enters
+    const speed = shouldOpen ? 9 : 4.2;
+    currentAngle.current += (targetAngle - currentAngle.current) * Math.min(1, delta * speed);
+    if (doorPivotRef.current) {
+      doorPivotRef.current.rotation.y = currentAngle.current;
+    }
+  });
+
+  // Partition spans x = -11.0 .. -5.2 at z = 9.6; doorway opening at x = -8.42 .. -6.98 (width 1.44, height 2.02)
+  return (
+    <group>
+      {/* Left solid wall segment: x = -11.0 .. -8.42 (len 2.58, center -9.71) */}
+      <group position={[-9.71, 1.25, 9.6]}>
+        <mesh castShadow receiveShadow>
+          <boxGeometry args={[2.58, 2.5, 0.28]} />
+          <meshStandardMaterial color={wallColor} roughness={0.85} />
+        </mesh>
+        <mesh position={[0, 1.29, 0]}>
+          <boxGeometry args={[2.6, 0.08, 0.3]} />
+          <meshStandardMaterial color={trimColor} roughness={0.7} />
+        </mesh>
+      </group>
+
+      {/* Right solid wall segment: x = -6.98 .. -5.2 (len 1.78, center -6.09) */}
+      <group position={[-6.09, 1.25, 9.6]}>
+        <mesh castShadow receiveShadow>
+          <boxGeometry args={[1.78, 2.5, 0.28]} />
+          <meshStandardMaterial color={wallColor} roughness={0.85} />
+        </mesh>
+        <mesh position={[0, 1.29, 0]}>
+          <boxGeometry args={[1.8, 0.08, 0.3]} />
+          <meshStandardMaterial color={trimColor} roughness={0.7} />
+        </mesh>
+      </group>
+
+      {/* Doorway header transom above door (x = -7.7, y = 2.02 .. 2.5) */}
+      <group position={[-7.7, 2.26, 9.6]}>
+        <mesh castShadow receiveShadow>
+          <boxGeometry args={[1.46, 0.48, 0.28]} />
+          <meshStandardMaterial color={wallColor} roughness={0.85} />
+        </mesh>
+        <mesh position={[0, 0.28, 0]}>
+          <boxGeometry args={[1.48, 0.08, 0.3]} />
+          <meshStandardMaterial color={trimColor} roughness={0.7} />
+        </mesh>
+      </group>
+
+      {/* Door jamb frame */}
+      <mesh position={[-8.44, 1.01, 9.6]}>
+        <boxGeometry args={[0.06, 2.02, 0.3]} />
+        <meshStandardMaterial color="#3c332c" roughness={0.65} />
+      </mesh>
+      <mesh position={[-6.96, 1.01, 9.6]}>
+        <boxGeometry args={[0.06, 2.02, 0.3]} />
+        <meshStandardMaterial color="#3c332c" roughness={0.65} />
+      </mesh>
+
+      {/* Hinged Swinging Wooden Office Door (pivots on left jamb x = -8.42) */}
+      <group ref={doorPivotRef} position={[-8.42, 0, 9.6]}>
+        <mesh position={[0.72, 1.0, 0]} castShadow receiveShadow>
+          <boxGeometry args={[1.42, 2.0, 0.09]} />
+          <meshStandardMaterial color="#8c623d" roughness={0.62} />
+        </mesh>
+        {/* Frosted glass office door window insert */}
+        <mesh position={[0.72, 1.38, 0]}>
+          <boxGeometry args={[0.82, 0.72, 0.1]} />
+          <meshPhysicalMaterial color="#dbeafe" transparent opacity={0.42} roughness={0.18} />
+        </mesh>
+        {/* Chrome door handles (both sides) */}
+        <mesh position={[1.24, 0.96, 0.07]}>
+          <boxGeometry args={[0.16, 0.04, 0.05]} />
+          <meshStandardMaterial color="#e4e4e7" metalness={0.65} roughness={0.28} />
+        </mesh>
+        <mesh position={[1.24, 0.96, -0.07]}>
+          <boxGeometry args={[0.16, 0.04, 0.05]} />
+          <meshStandardMaterial color="#e4e4e7" metalness={0.65} roughness={0.28} />
+        </mesh>
+      </group>
+    </group>
+  );
+}
+
 export const StudioEnvironment: React.FC<{
   meeting: MeetingSession | null;
   theme: RoomThemeConfig;
-}> = ({ meeting, theme }) => {
+  doorOpenUntil?: number;
+}> = ({ meeting, theme, doorOpenUntil = 0 }) => {
   const floorW = 25.8;
   const floorD = 21.8;
   const floorCenterX = 1.8;
@@ -706,25 +806,12 @@ export const StudioEnvironment: React.FC<{
         </mesh>
       </group>
 
-      {/* Cozy Entrance Vestibule Partition on Front-Left */}
-      <group position={[-8.1, 1.25, 9.6]}>
-        <mesh castShadow receiveShadow>
-          <boxGeometry args={[5.8, 2.5, 0.28]} />
-          <meshStandardMaterial color={wallLeft} roughness={0.85} />
-        </mesh>
-        <mesh position={[0, 1.29, 0]}>
-          <boxGeometry args={[5.82, 0.08, 0.3]} />
-          <meshStandardMaterial color={trimColor} roughness={0.7} />
-        </mesh>
-        <mesh position={[0.4, -0.25, 0.16]} castShadow>
-          <boxGeometry args={[1.45, 2.0, 0.08]} />
-          <meshStandardMaterial color="#8c623d" roughness={0.65} />
-        </mesh>
-        <mesh position={[0.92, -0.25, 0.22]}>
-          <sphereGeometry args={[0.05, 8, 8]} />
-          <meshStandardMaterial color="#d4d4d8" metalness={0.6} roughness={0.3} />
-        </mesh>
-      </group>
+      {/* Cozy Entrance Vestibule Partition with Animated Swinging Office Door */}
+      <EntranceVestibule
+        wallColor={wallLeft}
+        trimColor={trimColor}
+        doorOpenUntil={doorOpenUntil}
+      />
 
       {/* === ARCHITECTURAL WALL SCONCES (Custom Light Color & Intensity) === */}
       <WallSconce

@@ -75,6 +75,11 @@ export const REST_ROOM_CENTER: Vec3 = { x: 10.8, y: 0, z: 0.5 };
 export const REST_DOORWAY_OUTSIDE: Vec3 = { x: 6.2, y: 0, z: 0.4 };
 export const REST_DOORWAY_INSIDE: Vec3 = { x: 8.6, y: 0, z: 0.4 };
 
+// Office Entrance Doorway on front-left partition (x = -7.7, z = 9.6)
+export const OFFICE_ENTRANCE_OUTSIDE: Vec3 = { x: -7.7, y: 0, z: 11.4 };
+export const OFFICE_ENTRANCE_INSIDE: Vec3 = { x: -7.7, y: 0, z: 8.2 };
+export const OFFICE_ENTRANCE_HALL: Vec3 = { x: -5.4, y: 0, z: 7.2 };
+
 // Near front corner closest to the user's isometric camera — agents asking questions walk here & face you!
 export const ATTENTION_CORNER_CENTER: Vec3 = { x: 4.0, y: 0, z: 9.4 };
 export const ATTENTION_CORNER_SPOTS: Array<{ position: Vec3; rotationY: number }> = [

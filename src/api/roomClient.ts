@@ -1,4 +1,5 @@
 import type {
+  AgentSession,
   DispatchRequest,
   DispatchResult,
   MeetingMode,
@@ -234,7 +235,7 @@ export const roomApi = {
       body: JSON.stringify(req),
     }),
   spawnAgent: (req: SpawnAgentRequest) =>
-    jsonFetch<{ ok: boolean; detail?: string }>('/api/agents/spawn', {
+    jsonFetch<{ ok: boolean; agent?: AgentSession; detail?: string }>('/api/agents/spawn', {
       method: 'POST',
       body: JSON.stringify(req),
     }),

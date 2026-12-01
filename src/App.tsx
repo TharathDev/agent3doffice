@@ -39,6 +39,7 @@ import type { CameraGoal } from './scene/CameraRig';
 import { AgentInspector } from './components/AgentInspector';
 import { BrandMark } from './components/BrandMark';
 import { BridgeModal } from './components/BridgeModal';
+import { CommandDock } from './components/CommandDock';
 import { MeetingModal } from './components/MeetingModal';
 import { MeetingRecordsModal } from './components/MeetingRecordsModal';
 import { TaskBoardModal } from './components/TaskBoardModal';
@@ -88,6 +89,8 @@ export const App: React.FC = () => {
   const [spawnOpen, setSpawnOpen] = useState(false);
   const [customizerOpen, setCustomizerOpen] = useState(false);
   const [roomTheme, setRoomTheme] = useState<RoomThemeConfig>(() => loadRoomTheme());
+  const [doorOpenUntil, setDoorOpenUntil] = useState<number>(0);
+  const [enteringAgentIds, setEnteringAgentIds] = useState<Set<string>>(() => new Set());
   const [toasts, setToasts] = useState<Toast[]>([]);
   const hostedOnline = useMemo(() => isHostedRemoteOrigin(), []);
   const connected = connectionState === 'connected';
@@ -195,6 +198,37 @@ export const App: React.FC = () => {
     });
   }, []);
 
+  const handleAgentSpawned = useCallback(
+    (agent: AgentSession) => {
+      // Open the office entrance door and let the new specialist run from the door to their working desk!
+      setDoorOpenUntil(Date.now() + 2800);
+      setEnteringAgentIds((prev) => {
+        const next = new Set(prev);
+        next.add(agent.id);
+        return next;
+      });
+      window.setTimeout(() => {
+        setEnteringAgentIds((prev) => {
+          if (!prev.has(agent.id)) return prev;
+          const next = new Set(prev);
+          next.delete(agent.id);
+          return next;
+        });
+      }, 9000);
+
+      // Optimistically show the new agent right away even before the next WS snapshot frame
+      setSnapshot((prev) => {
+        if (prev.agents.some((a) => a.id === agent.id)) return prev;
+        return { ...prev, agents: [agent, ...prev.agents] };
+      });
+      setCustomizerOpen(false);
+      setSelectedAgentId(agent.id);
+      moveCameraToPreset('overview');
+      notify('success', `${agent.name} (${agent.role}) entered the office and is heading to a desk!`);
+    },
+    [moveCameraToPreset, notify]
+  );
+
   const stepSpin = useCallback((deltaPct: number) => {
     setSpinPercent((prev) => Math.max(-100, Math.min(100, prev + deltaPct)));
   }, []);
@@ -261,6 +295,8 @@ export const App: React.FC = () => {
         agents={snapshot.agents}
         meeting={snapshot.meeting}
         theme={roomTheme}
+        doorOpenUntil={doorOpenUntil}
+        enteringAgentIds={enteringAgentIds}
         selectedAgentId={selectedAgentId}
         cameraGoal={cameraGoal}
         spinPercent={spinPercent}
@@ -552,42 +588,87 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* Compact Camera Controls: Presets + Percentage Spin Scale + Zoom */}
-      <nav className="camera-bar" aria-label="Room View Controls">
-        {(
-          [
-            ['overview', 'Overview'],
-            ['meeting', 'Meeting Room'],
-            ['desks', 'Desks'],
-            ['rest', 'Rest Lounge'],
-          ] as Array<[CameraPreset, string]>
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            className={`cam-btn ${activePreset === key ? 'is-active' : ''}`}
-            onClick={() => moveCameraToPreset(key)}
-          >
-            {label}
-          </button>
-        ))}
+      {/* V2 Bottom-Center Command Dock: Spawn New Agent or Chat Directly */}
+      <CommandDock
+        selectedAgent={selectedAgent}
+        hasRightDrawer={Boolean(selectedAgent || customizerOpen)}
+        defaultCwd={defaultCwd}
+        recentWorkspaces={recentWorkspaces}
+        onAgentSpawned={handleAgentSpawned}
+        onOpenAgentChat={(id) => {
+          setCustomizerOpen(false);
+          setSelectedAgentId(id);
+        }}
+        onClearSelection={() => setSelectedAgentId(null)}
+        onNotify={notify}
+      />
 
-        <span className="cam-divider" />
+      {/* V2 Vertical Camera Controls Dock (Bottom-Right) */}
+      <nav
+        className={`camera-dock-vertical ${
+          customizerOpen
+            ? 'is-shifted-customizer'
+            : selectedAgent
+              ? 'is-shifted-inspector'
+              : ''
+        }`}
+        aria-label="Room View Controls"
+      >
+        <div className="cam-v-group">
+          {(
+            [
+              ['overview', 'Overview'],
+              ['meeting', 'Meeting'],
+              ['desks', 'Desks'],
+              ['rest', 'Rest'],
+            ] as Array<[CameraPreset, string]>
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              className={`cam-v-btn ${activePreset === key ? 'is-active' : ''}`}
+              onClick={() => moveCameraToPreset(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
 
-        {/* Percentage Spin Control (-100% .. 0% .. +100%) */}
-        <div className="spin-control" title="Spin room angle (-100% left to +100% right)">
-          <button
-            type="button"
-            className="cam-icon-btn"
-            aria-label="Spin left 10%"
-            title="Spin left (-10%)"
-            onClick={() => stepSpin(-10)}
-          >
-            <RotateCcw size={13} />
-          </button>
+        <span className="cam-v-divider" />
+
+        {/* Compact Spin Controls (-100% .. 0% .. +100%) */}
+        <div className="cam-v-spin" title="Spin room angle (-100% left to +100% right)">
+          <div className="cam-v-spin-row">
+            <button
+              type="button"
+              className="cam-icon-btn"
+              aria-label="Spin left 10%"
+              title="Spin left (-10%)"
+              onClick={() => stepSpin(-10)}
+            >
+              <RotateCcw size={13} />
+            </button>
+            <button
+              type="button"
+              className="spin-readout"
+              title="Click to reset angle to 0%"
+              onClick={() => setSpinPercent(0)}
+            >
+              {spinPercent > 0 ? `+${spinPercent}%` : `${spinPercent}%`}
+            </button>
+            <button
+              type="button"
+              className="cam-icon-btn"
+              aria-label="Spin right 10%"
+              title="Spin right (+10%)"
+              onClick={() => stepSpin(10)}
+            >
+              <RotateCw size={13} />
+            </button>
+          </div>
           <input
             type="range"
-            className="spin-slider"
+            className="spin-slider cam-v-slider"
             min={-100}
             max={100}
             step={5}
@@ -595,45 +676,30 @@ export const App: React.FC = () => {
             aria-label="Room spin percentage"
             onChange={(e) => setSpinPercent(Number(e.target.value))}
           />
+        </div>
+
+        <span className="cam-v-divider" />
+
+        <div className="cam-v-zoom-row">
           <button
             type="button"
-            className="spin-readout"
-            title="Click to reset angle to 0%"
-            onClick={() => setSpinPercent(0)}
+            className="cam-icon-btn"
+            aria-label="Zoom out"
+            title="Zoom out"
+            onClick={() => stepZoom(5)}
           >
-            {spinPercent > 0 ? `+${spinPercent}%` : `${spinPercent}%`}
+            <ZoomOut size={14} />
           </button>
           <button
             type="button"
             className="cam-icon-btn"
-            aria-label="Spin right 10%"
-            title="Spin right (+10%)"
-            onClick={() => stepSpin(10)}
+            aria-label="Zoom in"
+            title="Zoom in"
+            onClick={() => stepZoom(-5)}
           >
-            <RotateCw size={13} />
+            <ZoomIn size={14} />
           </button>
         </div>
-
-        <span className="cam-divider" />
-
-        <button
-          type="button"
-          className="cam-icon-btn"
-          aria-label="Zoom out"
-          title="Zoom out"
-          onClick={() => stepZoom(5)}
-        >
-          <ZoomOut size={14} />
-        </button>
-        <button
-          type="button"
-          className="cam-icon-btn"
-          aria-label="Zoom in"
-          title="Zoom in"
-          onClick={() => stepZoom(-5)}
-        >
-          <ZoomIn size={14} />
-        </button>
       </nav>
 
       {/* Modals */}
@@ -676,6 +742,7 @@ export const App: React.FC = () => {
         defaultCwd={defaultCwd}
         recentWorkspaces={recentWorkspaces}
         onClose={() => setSpawnOpen(false)}
+        onAgentSpawned={handleAgentSpawned}
         onNotify={notify}
       />
 
