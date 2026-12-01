@@ -356,6 +356,7 @@ export class ManagedAgentPool {
       record.proc.kill('SIGTERM');
     }
     record.session.status = 'idle';
+    record.session.streamingText = undefined;
     record.session.updatedAt = new Date().toISOString();
     this.pushActivity(record, {
       id: crypto.randomUUID(),
@@ -518,8 +519,24 @@ export class ManagedAgentPool {
       });
       record.proc = child;
       record.session.pid = child.pid;
+      record.session.streamingText = '';
       let stdoutBuf = '';
       let stderrBuf = '';
+      let codexStreamBuf = '';
+      let lastStreamEmitMs = 0;
+
+      const emitStreamUpdate = (preview: string, force = false) => {
+        const clean = preview.replace(/\r\n/g, '\n').trim();
+        if (!clean) return;
+        record.session.streamingText = clampMarkdown(clean, 12_000);
+        record.session.lastMessage = truncate(clean, 220);
+        const nowMs = Date.now();
+        if (force || nowMs - lastStreamEmitMs >= 180) {
+          lastStreamEmitMs = nowMs;
+          record.session.updatedAt = new Date().toISOString();
+          this.onChange?.();
+        }
+      };
 
       child.stdout.on('data', (chunk: Buffer) => {
         const text = chunk.toString('utf8');
@@ -534,8 +551,36 @@ export class ManagedAgentPool {
               if (ev.type === 'thread.started' && typeof ev.thread_id === 'string') {
                 record.cliSessionId = ev.thread_id;
               }
+              if (ev.type === 'response.output_text.delta' && typeof ev.delta === 'string') {
+                codexStreamBuf += ev.delta;
+                emitStreamUpdate(codexStreamBuf);
+              }
               const item = ev.item as Record<string, unknown> | undefined;
-              if (ev.type === 'item.completed' && item?.type === 'agent_message' && typeof item.text === 'string') {
+              if (
+                (ev.type === 'item.updated' || ev.type === 'item.started') &&
+                item?.type === 'agent_message' &&
+                typeof item.text === 'string' &&
+                item.text.trim()
+              ) {
+                codexStreamBuf = item.text;
+                emitStreamUpdate(codexStreamBuf);
+              } else if (
+                ev.type === 'item.started' &&
+                item?.type === 'command_execution' &&
+                typeof item.command === 'string'
+              ) {
+                emitStreamUpdate(
+                  codexStreamBuf
+                    ? `${codexStreamBuf}\n\n_Running: \`${truncate(item.command, 100)}\`_`
+                    : `_Running: \`${truncate(item.command, 100)}\`_`
+                );
+              } else if (
+                ev.type === 'item.completed' &&
+                item?.type === 'agent_message' &&
+                typeof item.text === 'string'
+              ) {
+                codexStreamBuf = '';
+                record.session.streamingText = undefined;
                 record.session.lastMessage = truncate(item.text, 220);
                 this.pushActivity(record, {
                   id: crypto.randomUUID(),
@@ -551,10 +596,7 @@ export class ManagedAgentPool {
             }
           }
         } else {
-          const clean = text.trim();
-          if (clean) {
-            record.session.lastMessage = truncate(clean, 220);
-          }
+          emitStreamUpdate(stdoutBuf);
         }
       });
 
@@ -564,6 +606,7 @@ export class ManagedAgentPool {
 
       child.on('error', (err) => {
         record.session.status = 'error';
+        record.session.streamingText = undefined;
         record.proc = null;
         this.pushActivity(record, {
           id: crypto.randomUUID(),
@@ -577,6 +620,7 @@ export class ManagedAgentPool {
 
       child.on('close', (code) => {
         record.proc = null;
+        record.session.streamingText = undefined;
         const finalOut = stdoutBuf.trim();
         if (finalOut && provider !== 'codex') {
           record.session.lastMessage = truncate(finalOut, 220);

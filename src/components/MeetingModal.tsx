@@ -1259,13 +1259,29 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
                           {initialsFor(speaker.name)}
                         </div>
                         <div className="typing-bubble">
-                          <strong>{speaker.name}</strong>
-                          <span className="claw-role-tag">{rLabel}</span>
-                          <span className="typing-dots" aria-label="typing">
-                            <i />
-                            <i />
-                            <i />
-                          </span>
+                          <div className="typing-bubble-head">
+                            <strong>{speaker.name}</strong>
+                            <span className="claw-role-tag">{rLabel}</span>
+                            {speaker.streamingText ? (
+                              <span className="streaming-live-pill">Live</span>
+                            ) : (
+                              <span className="typing-dots" aria-label="typing">
+                                <i />
+                                <i />
+                                <i />
+                              </span>
+                            )}
+                          </div>
+                          {speaker.streamingText && (
+                            <div className="typing-stream-body">
+                              <ChatMessageBody
+                                text={speaker.streamingText}
+                                mentionNames={seatedAgents.map((a) => a.name)}
+                                onClickMention={insertMention}
+                              />
+                              <span className="streaming-cursor" aria-hidden="true" />
+                            </div>
+                          )}
                         </div>
                       </div>
                     );

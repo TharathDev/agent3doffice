@@ -44,6 +44,8 @@ export interface AgentSession {
   startedAt?: string;
   currentTask: string;
   lastMessage?: string;
+  /** Partial live stdout/token preview while an agent turn is actively streaming */
+  streamingText?: string;
   canReceiveMessages: boolean;
   messagingNote?: string;
   inboundPolicy?: string;

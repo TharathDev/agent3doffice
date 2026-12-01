@@ -438,6 +438,22 @@ export const AgentInspector: React.FC<AgentInspectorProps> = ({
           })
         )}
 
+        {/* Live Streaming Output Preview while Working */}
+        {isWorking && agent.streamingText && (
+          <article className="agent-bubble is-assistant is-streaming">
+            <div className="agent-bubble-head">
+              <span className="dot" style={{ background: palette.primary }} />
+              <strong>{agent.name}</strong>
+              <span className="agent-bubble-engine" style={{ color: palette.primary }}>
+                {palette.label}
+              </span>
+              <span className="streaming-live-pill">Live</span>
+            </div>
+            <ChatMessageBody text={agent.streamingText} />
+            <span className="streaming-cursor" aria-hidden="true" />
+          </article>
+        )}
+
         {/* Live Animated Thinking / Working Bubble */}
         {isWorking && (
           <div className="agent-thinking-card">
