@@ -1,5 +1,14 @@
-import React, { useEffect, useState } from 'react';
-import { FileText, FolderGit2, Users, Clock, RotateCcw, Loader2 } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Check,
+  Clock,
+  FileText,
+  FolderGit2,
+  Loader2,
+  MessageSquare,
+  RotateCcw,
+  Users,
+} from 'lucide-react';
 import type { MeetingSession } from '../../shared/types';
 import { PROVIDER_COLORS } from '../scene/roomLayout';
 import { ChatMessageBody } from './ChatMessageBody';
@@ -15,6 +24,12 @@ interface MeetingRecordsModalProps {
   onClose: () => void;
 }
 
+function initialsFor(name: string): string {
+  const parts = name.trim().split(/[\s_-]+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return name.slice(0, 2).toUpperCase() || 'AI';
+}
+
 export const MeetingRecordsModal: React.FC<MeetingRecordsModalProps> = ({
   open,
   records,
@@ -25,11 +40,13 @@ export const MeetingRecordsModal: React.FC<MeetingRecordsModalProps> = ({
   onClose,
 }) => {
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [viewTab, setViewTab] = useState<'chat' | 'notes'>('chat');
 
   useEffect(() => {
     if (!open || records.length === 0) return;
     if (initialRecordId && records.some((r) => r.id === initialRecordId)) {
       setSelectedId(initialRecordId);
+      setViewTab('chat');
       return;
     }
     if (!selectedId || !records.some((r) => r.id === selectedId)) {
@@ -40,44 +57,65 @@ export const MeetingRecordsModal: React.FC<MeetingRecordsModalProps> = ({
   const activeRecord = records.find((r) => r.id === selectedId) || records[0] || null;
   const isResumingThis = Boolean(activeRecord && resumingMeetingId === activeRecord.id);
 
+  const knownMentionNames = useMemo(() => {
+    if (!activeRecord) return ['GM'];
+    const names = new Set<string>(['GM']);
+    for (const p of activeRecord.participantSummary || []) {
+      if (p.name) names.add(p.name);
+    }
+    for (const m of activeRecord.messages || []) {
+      if (m.senderId !== 'system' && m.senderName) names.add(m.senderName);
+    }
+    return Array.from(names);
+  }, [activeRecord]);
+
+  const chatMessageCount = useMemo(() => {
+    if (!activeRecord) return 0;
+    return (activeRecord.messages || []).filter((m) => m.senderId !== 'system').length;
+  }, [activeRecord]);
+
   return (
     <ModalDialog
       open={open}
       wide
-      title="Meeting Chats & Conclusion Records"
-      subtitle="Review full chat history from concluded meetings — gather participants back to the Meeting Room anytime to follow up"
+      title="Meeting Chat History"
+      subtitle="Concluded group meeting conversations — read full threads or gather participants back into the Meeting Room to follow up"
       onClose={onClose}
     >
       {records.length === 0 ? (
         <div className="empty-state">
           <p>No concluded meetings yet</p>
           <span>
-            When you mark a meeting as ended, its conclusion summary and full chat history will be
-            saved here and in the left sidebar.
+            When you end a meeting, its full group conversation and conclusion summary are stored
+            here and in the left sidebar.
           </span>
         </div>
       ) : (
         <div className="records-layout">
-          {/* Left Record List */}
+          {/* Left Meeting History List */}
           <div className="records-list scroller">
             {records.map((rec) => {
               const isSelected = rec.id === activeRecord?.id;
+              const msgCount = (rec.messages || []).filter((m) => m.senderId !== 'system').length;
               return (
                 <button
                   key={rec.id}
                   type="button"
                   className={`record-item ${isSelected ? 'is-selected' : ''}`}
-                  onClick={() => setSelectedId(rec.id)}
+                  onClick={() => {
+                    setSelectedId(rec.id);
+                    setViewTab('chat');
+                  }}
                 >
                   <strong className="record-title">{rec.topic}</strong>
                   <div className="record-meta">
                     <span>{rec.repoName || 'workspace'}</span>
                     <span>·</span>
+                    <span>{msgCount} msgs</span>
+                    <span>·</span>
                     <span>
                       {rec.endedAt
-                        ? new Date(rec.endedAt).toLocaleString([], {
-                            month: 'short',
-                            day: 'numeric',
+                        ? new Date(rec.endedAt).toLocaleTimeString([], {
                             hour: '2-digit',
                             minute: '2-digit',
                           })
@@ -89,57 +127,65 @@ export const MeetingRecordsModal: React.FC<MeetingRecordsModalProps> = ({
             })}
           </div>
 
-          {/* Right Selected Record Detail */}
+          {/* Right Conversation Column (matching live Group Meeting Chat format) */}
           {activeRecord && (
-            <div className="record-detail scroller">
-              <div className="record-detail-head">
+            <div className="record-chat-shell">
+              {/* Compact Header + Tabs */}
+              <div className="record-chat-header">
                 <div className="record-detail-top">
-                  <h2>{activeRecord.topic}</h2>
-                  {onResumeMeeting && (
+                  <div className="record-title-block">
+                    <h2>{activeRecord.topic}</h2>
+                    <div className="record-inline-facts">
+                      <span>
+                        <Clock size={11} />
+                        {activeRecord.endedAt
+                          ? new Date(activeRecord.endedAt).toLocaleString([], {
+                              month: 'short',
+                              day: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })
+                          : activeRecord.startedAt}
+                      </span>
+                      {activeRecord.repoName && (
+                        <>
+                          <span>·</span>
+                          <span className="mono">
+                            <FolderGit2 size={11} />
+                            {activeRecord.repoName}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="record-view-tabs" role="tablist" aria-label="Meeting record view">
                     <button
                       type="button"
-                      className="btn btn-primary btn-sm"
-                      disabled={hasActiveMeeting || Boolean(resumingMeetingId)}
-                      title={
-                        hasActiveMeeting
-                          ? 'End the current active meeting first before resuming another'
-                          : 'Gather these participants back to the Meeting Room and continue chatting with full history'
-                      }
-                      onClick={() => onResumeMeeting(activeRecord.id)}
+                      role="tab"
+                      aria-selected={viewTab === 'chat'}
+                      className={`record-view-tab ${viewTab === 'chat' ? 'is-active' : ''}`}
+                      onClick={() => setViewTab('chat')}
                     >
-                      {isResumingThis ? (
-                        <Loader2 size={13} className="spin" />
-                      ) : (
-                        <RotateCcw size={13} />
-                      )}
-                      {isResumingThis ? 'Gathering…' : 'Gather & Resume Chat'}
+                      <MessageSquare size={12} />
+                      Conversation
+                      <span>{chatMessageCount}</span>
                     </button>
-                  )}
-                </div>
-
-                <div className="record-facts">
-                  <span>
-                    <Clock size={12} />{' '}
-                    {activeRecord.endedAt
-                      ? new Date(activeRecord.endedAt).toLocaleString()
-                      : activeRecord.startedAt}
-                  </span>
-                  {activeRecord.cwd && (
-                    <span className="mono">
-                      <FolderGit2 size={12} />{' '}
-                      {activeRecord.cwd.replace(/^\/Users\/[^/]+/, '~')}
-                    </span>
-                  )}
-                  {activeRecord.noteFilePath && (
-                    <span className="mono">
-                      <FileText size={12} />{' '}
-                      {activeRecord.noteFilePath.replace(/^.*\/data\//, 'data/')}
-                    </span>
-                  )}
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={viewTab === 'notes'}
+                      className={`record-view-tab ${viewTab === 'notes' ? 'is-active' : ''}`}
+                      onClick={() => setViewTab('notes')}
+                    >
+                      <FileText size={12} />
+                      Conclusion
+                    </button>
+                  </div>
                 </div>
 
                 <div className="record-participants">
-                  <Users size={12} />
+                  <Users size={11} />
                   <span className="pill mini">
                     <span className="dot" style={{ background: '#d4a146' }} />
                     GM (Host)
@@ -156,30 +202,133 @@ export const MeetingRecordsModal: React.FC<MeetingRecordsModalProps> = ({
                 </div>
               </div>
 
-              <section className="record-section">
-                <h3 className="section-heading">Conclusion Summary</h3>
-                <pre className="conclusion-box">{activeRecord.conclusion || 'No summary saved.'}</pre>
-              </section>
+              {/* Primary Group Conversation Feed (identical ClawChat format) */}
+              {viewTab === 'chat' ? (
+                <div className="claw-chat-feed scroller" aria-label="Archived meeting conversation">
+                  {activeRecord.messages.map((msg) => {
+                    if (msg.senderId === 'system') {
+                      return (
+                        <div key={msg.id} className="chat-system-divider">
+                          <span>{msg.content}</span>
+                        </div>
+                      );
+                    }
+                    if (msg.kind === 'pass') {
+                      return (
+                        <div key={msg.id} className="chat-pass-row">
+                          <Check size={12} />
+                          <strong>{msg.senderName}</strong>
+                          <span>agreed with the discussion — no extra edits.</span>
+                          <time>
+                            {new Date(msg.timestamp).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </time>
+                        </div>
+                      );
+                    }
 
-              <details className="record-transcript-details" open>
-                <summary>
-                  Full Chat History ({activeRecord.messages.length} entries)
-                </summary>
-                <div className="record-transcript-list">
-                  {activeRecord.messages.map((m) => (
-                    <div key={m.id} className="record-transcript-msg">
-                      <div className="record-msg-head">
-                        <strong>
-                          {m.senderName}
-                          {m.role ? ` (${m.role})` : ''}
-                        </strong>
-                        <time>{new Date(m.timestamp).toLocaleTimeString()}</time>
-                      </div>
-                      <ChatMessageBody text={m.content} />
-                    </div>
-                  ))}
+                    const isUser = msg.senderId === 'user';
+                    const palette = msg.provider ? PROVIDER_COLORS[msg.provider] : null;
+                    return (
+                      <article
+                        key={msg.id}
+                        className={`claw-msg ${isUser ? 'is-gm' : 'is-agent'}`}
+                      >
+                        <div
+                          className="chat-avatar"
+                          style={
+                            isUser
+                              ? {
+                                  background: '#221f18',
+                                  color: '#e5b85c',
+                                  borderColor: 'rgba(229, 184, 92, 0.45)',
+                                }
+                              : palette
+                                ? {
+                                    background: 'var(--surface-inset)',
+                                    color: 'var(--text)',
+                                    borderColor: palette.primary,
+                                  }
+                                : undefined
+                          }
+                        >
+                          {isUser ? 'GM' : initialsFor(msg.senderName)}
+                        </div>
+                        <div className="claw-msg-content">
+                          <div className="claw-msg-head">
+                            <strong className="claw-author">{msg.senderName}</strong>
+                            {msg.role && <span className="claw-role-tag">{msg.role}</span>}
+                            {palette && (
+                              <span className="claw-engine-tag" style={{ color: palette.primary }}>
+                                {palette.label}
+                              </span>
+                            )}
+                            {msg.round && <span className="claw-round-tag">R{msg.round}</span>}
+                            {msg.deliveryStatus === 'dry_run' && (
+                              <span className="pill mini muted-pill">dry-run</span>
+                            )}
+                            <time className="claw-time">
+                              {new Date(msg.timestamp).toLocaleTimeString([], {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </time>
+                          </div>
+                          <ChatMessageBody text={msg.content} mentionNames={knownMentionNames} />
+                        </div>
+                      </article>
+                    );
+                  })}
                 </div>
-              </details>
+              ) : (
+                <div className="record-notes-pane scroller">
+                  <section className="record-section">
+                    <h3 className="section-heading">Conclusion Summary</h3>
+                    <div className="conclusion-box">
+                      <ChatMessageBody
+                        text={activeRecord.conclusion || 'No conclusion summary recorded.'}
+                        mentionNames={knownMentionNames}
+                      />
+                    </div>
+                  </section>
+                  {activeRecord.noteFilePath && (
+                    <div className="record-note-path mono">
+                      <FileText size={12} />
+                      Saved Markdown note: {activeRecord.noteFilePath.replace(/^.*\/data\//, 'data/')}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Bottom Archived Banner with One-Click Gather & Resume */}
+              {onResumeMeeting && (
+                <div className="record-resume-bar">
+                  <div className="record-resume-copy">
+                    <strong>Ended meeting</strong>
+                    <span>Gather participants back to the table to follow up with full context.</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={hasActiveMeeting || Boolean(resumingMeetingId)}
+                    title={
+                      hasActiveMeeting
+                        ? 'End the current active meeting first before resuming another'
+                        : 'Gather these participants back to the Meeting Room and continue chatting'
+                    }
+                    onClick={() => onResumeMeeting(activeRecord.id)}
+                  >
+                    {isResumingThis ? (
+                      <Loader2 size={13} className="spin" />
+                    ) : (
+                      <RotateCcw size={13} />
+                    )}
+                    {isResumingThis ? 'Gathering…' : 'Gather & Resume Chat'}
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
