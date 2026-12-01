@@ -7,6 +7,7 @@ import {
   Cpu,
   FolderGit2,
   Info,
+  LogOut,
   Maximize2,
   Minimize2,
   Pencil,
@@ -30,6 +31,7 @@ interface AgentInspectorProps {
   onToggleExpand: () => void;
   onFocusAgent?: () => void;
   onNewAgent: () => void;
+  onSaidBye?: (agent: AgentSession) => void;
   onClose: () => void;
   onToggleMeeting: (agentId: string) => void;
   onNotify: (level: 'info' | 'success' | 'warn' | 'error', text: string) => void;
@@ -55,6 +57,7 @@ export const AgentInspector: React.FC<AgentInspectorProps> = ({
   onToggleExpand,
   onFocusAgent,
   onNewAgent,
+  onSaidBye,
   onClose,
   onToggleMeeting,
   onNotify,
@@ -66,6 +69,26 @@ export const AgentInspector: React.FC<AgentInspectorProps> = ({
   const [draftName, setDraftName] = useState(agent.name);
   const [savingName, setSavingName] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [sayingBye, setSayingBye] = useState(false);
+
+  const handleSayBye = async () => {
+    if (sayingBye) return;
+    setSayingBye(true);
+    try {
+      const res = await roomApi.removeAgent(agent.id);
+      if (res.ok) {
+        onNotify('info', `Said bye to ${agent.name} — walking out of the office.`);
+        onSaidBye?.(agent);
+        onClose();
+      } else {
+        onNotify('warn', `Could not dismiss ${agent.name}`);
+      }
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Failed to dismiss agent');
+    } finally {
+      setSayingBye(false);
+    }
+  };
 
   const feedRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -117,7 +140,13 @@ export const AgentInspector: React.FC<AgentInspectorProps> = ({
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     const clean = prompt.trim();
-    if (!clean || sending || !agent.canReceiveMessages) return;
+    if (!clean || sending) return;
+    if (agent.zone === 'rest' && /^(bye|goodbye|bye\s*bye|see\s*ya)[!.?]*$/i.test(clean)) {
+      setPrompt('');
+      await handleSayBye();
+      return;
+    }
+    if (!agent.canReceiveMessages) return;
     onFocusAgent?.();
     setSending(true);
     setPrompt('');
@@ -230,6 +259,17 @@ export const AgentInspector: React.FC<AgentInspectorProps> = ({
         </div>
 
         <div className="agent-chat-head-actions">
+          {agent.zone === 'rest' && (
+            <button
+              type="button"
+              className="dock-mini-btn dock-bye-btn"
+              disabled={sayingBye}
+              title={`Say bye to ${agent.name} — waves goodbye and walks out of the office`}
+              onClick={() => void handleSayBye()}
+            >
+              <LogOut size={12} /> {sayingBye ? 'Leaving…' : 'Say Bye'}
+            </button>
+          )}
           <button
             type="button"
             className="dock-mini-btn is-accent"

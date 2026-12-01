@@ -192,6 +192,15 @@ test('RoomStore meeting lifecycle and sprint task CRUD work end-to-end', async (
     'Meeting specialists should be resting in the Rest Lounge after adjourn'
   );
 
+  // Saying bye to a resting agent removes them from the office cleanly
+  const departingTarget = meetingAlumni[0];
+  assert.equal(store.removeManagedAgent(departingTarget.id), true);
+  assert.equal(
+    store.getAgents().some((a) => a.id === departingTarget.id),
+    false,
+    'Dismissed resting agent should leave the office'
+  );
+
   // Resume concluded meeting: must re-gather participants & preserve prior chat history
   const prevMsgCount = ended.messages.length;
   const resumed = store.resumeMeeting(ended.id);

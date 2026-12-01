@@ -31,6 +31,7 @@ interface PersistedState {
   tasks: SprintTask[];
   customRoles: Record<string, string>;
   customNames: Record<string, string>;
+  dismissedAgents?: Record<string, string>;
 }
 
 const DATA_DIR = process.env.AGENT_ROOMS_DATA_DIR
@@ -167,6 +168,7 @@ export class RoomStore {
   private tasks: SprintTask[] = [];
   private customRoles: Record<string, string> = {};
   private customNames: Record<string, string> = {};
+  private dismissedAgents: Record<string, string> = {};
   private pool: ManagedAgentPool;
   private listeners = new Set<(snapshot: RoomSnapshot) => void>();
   private messageListeners = new Set<(msg: MeetingMessage) => void>();
@@ -234,6 +236,7 @@ export class RoomStore {
         this.tasks = Array.isArray(parsed.tasks) ? parsed.tasks : [];
         this.customRoles = parsed.customRoles ?? {};
         this.customNames = parsed.customNames ?? {};
+        this.dismissedAgents = parsed.dismissedAgents ?? {};
       }
     } catch {
       // start fresh on corrupt state
@@ -249,6 +252,7 @@ export class RoomStore {
         tasks: this.tasks,
         customRoles: this.customRoles,
         customNames: this.customNames,
+        dismissedAgents: this.dismissedAgents,
       };
       fs.writeFileSync(STATE_FILE, JSON.stringify(payload, null, 2), 'utf8');
     } catch {
@@ -288,6 +292,17 @@ export class RoomStore {
           : 999;
       const inMeeting = activeParticipantSet.has(a.id);
       const isActivelyWorking = a.status === 'working' || a.status === 'waiting';
+
+      // Respect user "Say Bye" dismissals for resting external sessions unless they actively resume work later
+      const dismissedAt = this.dismissedAgents[a.id];
+      if (dismissedAt && !inMeeting) {
+        const dismissedMs = Date.parse(dismissedAt) || 0;
+        if (isActivelyWorking && updatedMs > dismissedMs) {
+          delete this.dismissedAgents[a.id];
+        } else {
+          continue;
+        }
+      }
 
       // Exclude inactive sessions older than 4 hours (unless actively working/waiting or in meeting)
       if (!isActivelyWorking && !inMeeting && inactiveHours > MAX_IDLE_HOURS) {
@@ -468,7 +483,28 @@ export class RoomStore {
   }
 
   removeManagedAgent(agentId: string): boolean {
-    return this.pool.removeAgent(agentId);
+    this.scheduledDeskAgentIds.delete(agentId);
+    this.postExecutionRestIds.delete(agentId);
+    if (this.activeHandoff?.fromAgentId === agentId || this.activeHandoff?.toAgentId === agentId) {
+      this.activeHandoff = null;
+    }
+
+    if (this.pool.removeAgent(agentId)) {
+      this.saveState();
+      this.emitSnapshot();
+      return true;
+    }
+
+    // External discovered resting session: dismiss cleanly so they say bye & walk out of the office
+    const ext = this.externalAgents.find((a) => a.id === agentId);
+    if (ext) {
+      this.dismissedAgents[agentId] = ext.updatedAt || new Date().toISOString();
+      this.saveState();
+      this.emitSnapshot();
+      return true;
+    }
+
+    return false;
   }
 
   // --- Meeting Room & Scrum Engine ---

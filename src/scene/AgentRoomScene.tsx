@@ -103,7 +103,7 @@ export const AgentRoomScene: React.FC<AgentRoomSceneProps> = ({
     }
 
     if (removed.length > 0) {
-      onDoorActivity?.(5500);
+      onDoorActivity?.(6200);
       setDepartingEntries((prev) => {
         const existingIds = new Set(prev.map((d) => d.placement.agent.id));
         const additions = removed.filter((r) => !existingIds.has(r.placement.agent.id));
@@ -125,7 +125,7 @@ export const AgentRoomScene: React.FC<AgentRoomSceneProps> = ({
     if (departingEntries.length === 0) return;
     const timer = window.setInterval(() => {
       const now = Date.now();
-      setDepartingEntries((prev) => prev.filter((d) => now - d.startedAt < 8000));
+      setDepartingEntries((prev) => prev.filter((d) => now - d.startedAt < 9500));
     }, 1000);
     return () => window.clearInterval(timer);
   }, [departingEntries.length]);

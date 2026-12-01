@@ -159,6 +159,7 @@ export const AgentAvatar: React.FC<AgentAvatarProps> = ({
   const isRunningRef = useRef(enterFromDoor);
   const departedNotifiedRef = useRef(false);
   const departingActiveRef = useRef(false);
+  const departWaveRemainingRef = useRef(0);
   const waypoints = useRef<THREE.Vector3[]>(
     enterFromDoor ? buildEntranceWaypoints(agent.zone, targetPosition) : []
   );
@@ -168,7 +169,8 @@ export const AgentAvatar: React.FC<AgentAvatarProps> = ({
     if (departing) {
       if (!departingActiveRef.current) {
         departingActiveRef.current = true;
-        isRunningRef.current = true;
+        departWaveRemainingRef.current = 0.85;
+        isRunningRef.current = false;
         waypoints.current = buildExitWaypoints(lastZone.current);
       }
       return;
@@ -250,14 +252,18 @@ export const AgentAvatar: React.FC<AgentAvatarProps> = ({
     const delta = Math.min(rawDelta, 0.05);
     const t = clock.getElapsedTime();
     let walking = false;
+    const isWavingBye = departing && departWaveRemainingRef.current > 0;
+    if (isWavingBye) {
+      departWaveRemainingRef.current = Math.max(0, departWaveRemainingRef.current - delta);
+    }
     const running = isRunningRef.current;
 
-    if (waypoints.current.length > 0) {
+    if (!isWavingBye && waypoints.current.length > 0) {
       const next = waypoints.current[0];
       const toNext = next.clone().sub(currentPos.current);
       const dist = toNext.length();
       const speed = departing
-        ? 5.6 + (departStagger % 3) * 0.65
+        ? 4.6 + (departStagger % 3) * 0.45
         : running
           ? 6.4
           : 4.4;
@@ -279,6 +285,11 @@ export const AgentAvatar: React.FC<AgentAvatarProps> = ({
         currentRotY.current +=
           shortestAngleDelta(currentRotY.current, moveYaw) * Math.min(1, delta * (running ? 14 : 10));
       }
+    } else if (isWavingBye) {
+      // Friendly goodbye wave in place before turning to walk out the front door
+      isRunningRef.current = false;
+      currentRotY.current +=
+        shortestAngleDelta(currentRotY.current, 0.35) * Math.min(1, delta * 8);
     } else {
       isRunningRef.current = false;
       if (departing && !departedNotifiedRef.current) {
@@ -335,10 +346,10 @@ export const AgentAvatar: React.FC<AgentAvatarProps> = ({
         leftArmRef.current.rotation.x = Math.sin(t * 11) * 0.6;
         rightArmRef.current.rotation.x = -Math.sin(t * 11) * 0.6;
         rightArmRef.current.rotation.z = 0;
-      } else if (agent.zone === 'attention' || agent.status === 'waiting') {
+      } else if (isWavingBye || agent.zone === 'attention' || agent.status === 'waiting') {
         leftArmRef.current.rotation.x = -0.2;
         rightArmRef.current.rotation.x = -2.55;
-        rightArmRef.current.rotation.z = -0.25 + Math.sin(t * 8.5) * 0.28;
+        rightArmRef.current.rotation.z = -0.25 + Math.sin(t * 10) * 0.3;
       } else if ((isSpeaking || Boolean(agent.handoffLabel)) && !walking) {
         // Active speaker or desk-to-desk handoff gesturing
         leftArmRef.current.rotation.x = -0.65 + Math.sin(t * 5.2) * 0.22;
@@ -370,7 +381,12 @@ export const AgentAvatar: React.FC<AgentAvatarProps> = ({
   });
 
   const isProminent =
-    selected || hovered || agent.status === 'working' || agent.status === 'waiting' || agent.inMeeting;
+    selected ||
+    hovered ||
+    Boolean(departing) ||
+    agent.status === 'working' ||
+    agent.status === 'waiting' ||
+    agent.inMeeting;
 
   const armColor = appearance.outfitStyle === 'tee' ? appearance.skin : appearance.topColor;
 
@@ -758,7 +774,9 @@ export const AgentAvatar: React.FC<AgentAvatarProps> = ({
             </div>
           )}
 
-          {agent.handoffLabel ? (
+          {departing ? (
+            <span className="bye-bubble">Bye!</span>
+          ) : agent.handoffLabel ? (
             <span className="speaking-bubble">{agent.handoffLabel}</span>
           ) : (
             isSpeaking && <span className="speaking-bubble">Speaking…</span>

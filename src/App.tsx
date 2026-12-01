@@ -827,6 +827,7 @@ export const App: React.FC = () => {
             setChatExpanded(false);
             setSelectedAgentId(null);
           }}
+          onSaidBye={() => moveCameraToPreset('overview')}
           onToggleMeeting={handleToggleAgentMeeting}
           onNotify={notify}
         />
