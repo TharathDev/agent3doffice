@@ -23,6 +23,10 @@ interface AgentAvatarProps {
   selected: boolean;
   isSpeaking?: boolean;
   enterFromDoor?: boolean;
+  enterStagger?: number;
+  departing?: boolean;
+  departStagger?: number;
+  onDeparted?: (agentId: string) => void;
   onSelect: (agentId: string) => void;
 }
 
@@ -85,6 +89,10 @@ export const AgentAvatar: React.FC<AgentAvatarProps> = ({
   selected,
   isSpeaking = false,
   enterFromDoor = false,
+  enterStagger = 0,
+  departing = false,
+  departStagger = 0,
+  onDeparted,
   onSelect,
 }) => {
   const groupRef = useRef<THREE.Group>(null);
@@ -97,25 +105,75 @@ export const AgentAvatar: React.FC<AgentAvatarProps> = ({
 
   const [hovered, setHovered] = useState(false);
 
+  const buildEntranceWaypoints = (zone: AgentSession['zone'], dest: Vec3): THREE.Vector3[] => {
+    const path: THREE.Vector3[] = [
+      new THREE.Vector3(OFFICE_ENTRANCE_INSIDE.x, 0, OFFICE_ENTRANCE_INSIDE.z),
+      new THREE.Vector3(OFFICE_ENTRANCE_HALL.x, 0, OFFICE_ENTRANCE_HALL.z),
+    ];
+    if (zone === 'meeting') {
+      path.push(
+        new THREE.Vector3(MEETING_DOORWAY_OUTSIDE.x, 0, MEETING_DOORWAY_OUTSIDE.z),
+        new THREE.Vector3(MEETING_DOORWAY_INSIDE.x, 0, MEETING_DOORWAY_INSIDE.z)
+      );
+    } else if (zone === 'rest') {
+      path.push(
+        new THREE.Vector3(REST_DOORWAY_OUTSIDE.x, 0, REST_DOORWAY_OUTSIDE.z),
+        new THREE.Vector3(REST_DOORWAY_INSIDE.x, 0, REST_DOORWAY_INSIDE.z)
+      );
+    }
+    path.push(new THREE.Vector3(dest.x, 0, dest.z));
+    return path;
+  };
+
+  const buildExitWaypoints = (zone: AgentSession['zone']): THREE.Vector3[] => {
+    const path: THREE.Vector3[] = [];
+    if (zone === 'meeting') {
+      path.push(
+        new THREE.Vector3(MEETING_DOORWAY_INSIDE.x, 0, MEETING_DOORWAY_INSIDE.z),
+        new THREE.Vector3(MEETING_DOORWAY_OUTSIDE.x, 0, MEETING_DOORWAY_OUTSIDE.z)
+      );
+    } else if (zone === 'rest') {
+      path.push(
+        new THREE.Vector3(REST_DOORWAY_INSIDE.x, 0, REST_DOORWAY_INSIDE.z),
+        new THREE.Vector3(REST_DOORWAY_OUTSIDE.x, 0, REST_DOORWAY_OUTSIDE.z)
+      );
+    }
+    path.push(
+      new THREE.Vector3(OFFICE_ENTRANCE_HALL.x, 0, OFFICE_ENTRANCE_HALL.z),
+      new THREE.Vector3(OFFICE_ENTRANCE_INSIDE.x, 0, OFFICE_ENTRANCE_INSIDE.z),
+      new THREE.Vector3(OFFICE_ENTRANCE_OUTSIDE.x, 0, OFFICE_ENTRANCE_OUTSIDE.z + 0.8)
+    );
+    return path;
+  };
+
   const currentPos = useRef(
     enterFromDoor
-      ? new THREE.Vector3(OFFICE_ENTRANCE_OUTSIDE.x, 0, OFFICE_ENTRANCE_OUTSIDE.z)
+      ? new THREE.Vector3(
+          OFFICE_ENTRANCE_OUTSIDE.x + (enterStagger % 2 === 0 ? -0.25 : 0.25),
+          0,
+          OFFICE_ENTRANCE_OUTSIDE.z + enterStagger * 0.9
+        )
       : new THREE.Vector3(targetPosition.x, 0, targetPosition.z)
   );
   const currentRotY = useRef(enterFromDoor ? Math.PI : targetRotationY);
   const isRunningRef = useRef(enterFromDoor);
+  const departedNotifiedRef = useRef(false);
+  const departingActiveRef = useRef(false);
   const waypoints = useRef<THREE.Vector3[]>(
-    enterFromDoor
-      ? [
-          new THREE.Vector3(OFFICE_ENTRANCE_INSIDE.x, 0, OFFICE_ENTRANCE_INSIDE.z),
-          new THREE.Vector3(OFFICE_ENTRANCE_HALL.x, 0, OFFICE_ENTRANCE_HALL.z),
-          new THREE.Vector3(targetPosition.x, 0, targetPosition.z),
-        ]
-      : []
+    enterFromDoor ? buildEntranceWaypoints(agent.zone, targetPosition) : []
   );
   const lastZone = useRef(agent.zone);
 
   useMemo(() => {
+    if (departing) {
+      if (!departingActiveRef.current) {
+        departingActiveRef.current = true;
+        isRunningRef.current = true;
+        waypoints.current = buildExitWaypoints(lastZone.current);
+      }
+      return;
+    }
+
     const dest = new THREE.Vector3(targetPosition.x, 0, targetPosition.z);
     if (lastZone.current !== agent.zone) {
       const path: THREE.Vector3[] = [];
@@ -143,6 +201,10 @@ export const AgentAvatar: React.FC<AgentAvatarProps> = ({
       }
       path.push(dest);
       waypoints.current = path;
+      // Brisk run when gathering into a meeting or moving out of a meeting
+      if (agent.zone === 'meeting' || lastZone.current === 'meeting') {
+        isRunningRef.current = true;
+      }
       lastZone.current = agent.zone;
     } else if (waypoints.current.length === 0) {
       if (currentPos.current.distanceTo(dest) > 0.05) {
@@ -151,7 +213,7 @@ export const AgentAvatar: React.FC<AgentAvatarProps> = ({
     } else {
       waypoints.current[waypoints.current.length - 1] = dest;
     }
-  }, [agent.zone, targetPosition.x, targetPosition.z]);
+  }, [departing, agent.zone, targetPosition.x, targetPosition.z]);
 
   const palette = PROVIDER_COLORS[agent.provider];
   const statusColor = STATUS_COLORS[agent.status] || '#71717a';
@@ -194,12 +256,20 @@ export const AgentAvatar: React.FC<AgentAvatarProps> = ({
       const next = waypoints.current[0];
       const toNext = next.clone().sub(currentPos.current);
       const dist = toNext.length();
-      const speed = running ? 8.4 : 4.6;
+      const speed = departing
+        ? 5.6 + (departStagger % 3) * 0.65
+        : running
+          ? 6.4
+          : 4.4;
       if (dist <= speed * delta + 0.04) {
         currentPos.current.copy(next);
         waypoints.current.shift();
         if (waypoints.current.length === 0) {
           isRunningRef.current = false;
+          if (departing && !departedNotifiedRef.current) {
+            departedNotifiedRef.current = true;
+            onDeparted?.(agent.id);
+          }
         }
       } else {
         walking = true;
@@ -211,6 +281,10 @@ export const AgentAvatar: React.FC<AgentAvatarProps> = ({
       }
     } else {
       isRunningRef.current = false;
+      if (departing && !departedNotifiedRef.current) {
+        departedNotifiedRef.current = true;
+        onDeparted?.(agent.id);
+      }
       currentRotY.current +=
         shortestAngleDelta(currentRotY.current, targetRotationY) * Math.min(1, delta * 8);
     }

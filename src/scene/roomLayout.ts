@@ -151,21 +151,57 @@ export interface AgentPlacement {
   targetRotationY: number;
 }
 
+function hashAgentId(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
 export function computeAgentPlacements(agents: AgentSession[]): {
   desks: DeskSlot[];
   meetingSeats: MeetingSeat[];
   placements: AgentPlacement[];
 } {
-  const deskAgents = agents.filter((a) => a.zone === 'desk').slice(0, ACTIVE_DESK_POSITIONS.length);
+  // Sort desk agents oldest-first so existing seated agents keep their chairs when a new agent arrives,
+  // and each new agent deterministically picks a random-looking FREE chair across the studio floor.
+  const deskAgents = agents
+    .filter((a) => a.zone === 'desk')
+    .sort((a, b) => {
+      const ta = a.startedAt ? Date.parse(a.startedAt) || 0 : 0;
+      const tb = b.startedAt ? Date.parse(b.startedAt) || 0 : 0;
+      if (ta !== tb) return ta - tb;
+      return a.id.localeCompare(b.id);
+    })
+    .slice(0, ACTIVE_DESK_POSITIONS.length);
   const meetingAgents = agents.filter((a) => a.zone === 'meeting');
   const restAgents = agents.filter((a) => a.zone === 'rest');
   const attentionAgents = agents.filter((a) => a.zone === 'attention');
 
   const deskCount = Math.min(ACTIVE_DESK_POSITIONS.length, Math.max(6, deskAgents.length));
+  const deskAssignedAgent = new Map<number, AgentSession>();
+  const agentDeskIndex = new Map<string, number>();
+
+  for (const agent of deskAgents) {
+    const startIdx = hashAgentId(agent.id) % deskCount;
+    let chosen = startIdx;
+    for (let step = 0; step < deskCount; step++) {
+      const candidate = (startIdx + step) % deskCount;
+      if (!deskAssignedAgent.has(candidate)) {
+        chosen = candidate;
+        break;
+      }
+    }
+    deskAssignedAgent.set(chosen, agent);
+    agentDeskIndex.set(agent.id, chosen);
+  }
+
   const desks: DeskSlot[] = [];
   for (let i = 0; i < deskCount; i++) {
     const pos = ACTIVE_DESK_POSITIONS[i];
-    const assigned = deskAgents[i];
+    const assigned = deskAssignedAgent.get(i);
     desks.push({
       id: `office-desk-${i}`,
       provider: assigned?.provider || (i % 3 === 0 ? 'claude' : i % 3 === 1 ? 'codex' : 'gemini'),
@@ -180,7 +216,8 @@ export function computeAgentPlacements(agents: AgentSession[]): {
   const meetingSeats = buildMeetingSeats(Math.max(7, meetingAgents.length + 1));
   const placements: AgentPlacement[] = [];
 
-  deskAgents.forEach((agent, idx) => {
+  deskAgents.forEach((agent) => {
+    const idx = agentDeskIndex.get(agent.id) ?? 0;
     const deskSlot = desks[idx];
     placements.push({
       agent,

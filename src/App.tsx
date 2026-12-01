@@ -297,10 +297,14 @@ export const App: React.FC = () => {
     [focusAgentPosition, snapshot.agents]
   );
 
+  const handleDoorActivity = useCallback((durationMs = 4200) => {
+    setDoorOpenUntil((prev) => Math.max(prev, Date.now() + durationMs));
+  }, []);
+
   const handleAgentSpawned = useCallback(
     (agent: AgentSession) => {
-      // Open the office entrance door and let the new specialist run from the door to their working desk!
-      setDoorOpenUntil(Date.now() + 2800);
+      // Open the office entrance door and let the new specialist walk/run from the door to a free chair!
+      handleDoorActivity(4500);
       setEnteringAgentIds((prev) => {
         const next = new Set(prev);
         next.add(agent.id);
@@ -315,20 +319,24 @@ export const App: React.FC = () => {
         });
       }, 9000);
 
-      // Optimistically show the new agent right away and zoom straight to their assigned working desk
+      // Optimistically show the new agent right away so they start walking in from the entrance door
       const nextAgents = snapshot.agents.some((a) => a.id === agent.id)
         ? snapshot.agents
-        : [agent, ...snapshot.agents];
+        : [...snapshot.agents, agent];
       setSnapshot((prev) => {
         if (prev.agents.some((a) => a.id === agent.id)) return prev;
-        return { ...prev, agents: [agent, ...prev.agents] };
+        return { ...prev, agents: [...prev.agents, agent] };
       });
       setCustomizerOpen(false);
       setSelectedAgentId(agent.id);
-      focusAgentById(agent.id, nextAgents);
-      notify('success', `${agent.name} (${agent.role}) entered the office and is running to a desk!`);
+      // Let the user watch the door open & agent walk across the office before settling tight on their chair
+      moveCameraToPreset('desks');
+      window.setTimeout(() => {
+        focusAgentById(agent.id, nextAgents);
+      }, 1500);
+      notify('success', `${agent.name} (${agent.role}) walked in through the front door and is heading to a free desk!`);
     },
-    [focusAgentById, notify, snapshot.agents]
+    [focusAgentById, handleDoorActivity, moveCameraToPreset, notify, snapshot.agents]
   );
 
   const handleResumeMeeting = useCallback(
@@ -425,6 +433,7 @@ export const App: React.FC = () => {
         cameraGoal={cameraGoal}
         spinPercent={spinPercent}
         zoomStepSignal={zoomStepSignal}
+        onDoorActivity={handleDoorActivity}
         onSelectAgent={handleSelectAgent}
         onOpenMeeting={() => {
           setMeetingModalOpen(true);
