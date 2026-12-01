@@ -13,6 +13,7 @@ import {
   RotateCcw,
   RotateCw,
   Link2,
+  Palette,
 } from 'lucide-react';
 import type { AgentProvider, AgentSession, RoomSnapshot } from '../shared/types';
 import {
@@ -31,6 +32,7 @@ import {
   type CameraPreset,
   type Vec3,
 } from './scene/roomLayout';
+import { loadRoomTheme, saveRoomTheme, type RoomThemeConfig } from './scene/roomTheme';
 import type { CameraGoal } from './scene/CameraRig';
 import { AgentInspector } from './components/AgentInspector';
 import { BridgeModal } from './components/BridgeModal';
@@ -38,6 +40,7 @@ import { MeetingModal } from './components/MeetingModal';
 import { MeetingRecordsModal } from './components/MeetingRecordsModal';
 import { TaskBoardModal } from './components/TaskBoardModal';
 import { SpawnAgentModal } from './components/SpawnAgentModal';
+import { RoomCustomizer } from './components/RoomCustomizer';
 
 interface Toast {
   id: number;
@@ -80,9 +83,16 @@ export const App: React.FC = () => {
   const [recordsOpen, setRecordsOpen] = useState(false);
   const [taskBoardOpen, setTaskBoardOpen] = useState(false);
   const [spawnOpen, setSpawnOpen] = useState(false);
+  const [customizerOpen, setCustomizerOpen] = useState(false);
+  const [roomTheme, setRoomTheme] = useState<RoomThemeConfig>(() => loadRoomTheme());
   const [toasts, setToasts] = useState<Toast[]>([]);
   const hostedOnline = useMemo(() => isHostedRemoteOrigin(), []);
   const connected = connectionState === 'connected';
+
+  const handleRoomThemeChange = useCallback((next: RoomThemeConfig) => {
+    setRoomTheme(next);
+    saveRoomTheme(next);
+  }, []);
 
   const notify = useCallback((level: Toast['level'], text: string) => {
     const id = Date.now() + Math.random();
@@ -247,6 +257,7 @@ export const App: React.FC = () => {
       <AgentRoomScene
         agents={snapshot.agents}
         meeting={snapshot.meeting}
+        theme={roomTheme}
         selectedAgentId={selectedAgentId}
         cameraGoal={cameraGoal}
         spinPercent={spinPercent}
@@ -340,6 +351,19 @@ export const App: React.FC = () => {
           >
             <Plus size={14} />
             New Session
+          </button>
+
+          <button
+            type="button"
+            className={`btn ${customizerOpen ? 'btn-accent' : 'btn-secondary'}`}
+            title="Customize room colors, lighting, and pixel wall art"
+            onClick={() => {
+              setSelectedAgentId(null);
+              setCustomizerOpen((v) => !v);
+            }}
+          >
+            <Palette size={14} />
+            Room Style
           </button>
 
           <button
@@ -457,7 +481,7 @@ export const App: React.FC = () => {
       )}
 
       {/* Right Agent Inspector Drawer */}
-      {selectedAgent && (
+      {selectedAgent && !customizerOpen && (
         <AgentInspector
           agent={selectedAgent}
           meeting={snapshot.meeting}
@@ -466,6 +490,14 @@ export const App: React.FC = () => {
           onNotify={notify}
         />
       )}
+
+      {/* Right Live Room & Lighting Customizer Drawer */}
+      <RoomCustomizer
+        open={customizerOpen}
+        theme={roomTheme}
+        onChange={handleRoomThemeChange}
+        onClose={() => setCustomizerOpen(false)}
+      />
 
       {/* Offline / Pairing Banner when hosted online without local bridge connected */}
       {!connected && (hostedOnline || connectionState === 'auth_required') && !bridgeModalOpen && (

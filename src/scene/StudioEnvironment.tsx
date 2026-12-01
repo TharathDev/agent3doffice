@@ -2,6 +2,8 @@ import React from 'react';
 import { Text } from '@react-three/drei';
 import type { MeetingSession } from '../../shared/types';
 import { MEETING_TABLE_CENTER } from './roomLayout';
+import { PixelWallArt } from './PixelWallArt';
+import { shadeHex, type RoomThemeConfig } from './roomTheme';
 
 function PottedPlant({ position, tall }: { position: [number, number, number]; tall?: boolean }) {
   return (
@@ -30,43 +32,6 @@ function PottedPlant({ position, tall }: { position: [number, number, number]; t
           <meshStandardMaterial color={leaf.c} roughness={0.7} />
         </mesh>
       ))}
-    </group>
-  );
-}
-
-function BauhausWallArt({
-  position,
-  rotationY = 0,
-}: {
-  position: [number, number, number];
-  rotationY?: number;
-}) {
-  return (
-    <group position={position} rotation={[0, rotationY, 0]}>
-      <mesh castShadow>
-        <boxGeometry args={[1.95, 1.35, 0.08]} />
-        <meshStandardMaterial color="#23262d" roughness={0.5} />
-      </mesh>
-      <mesh position={[0, 0, 0.045]}>
-        <planeGeometry args={[1.74, 1.16]} />
-        <meshStandardMaterial color="#f5f3ee" roughness={0.85} />
-      </mesh>
-      <mesh position={[-0.42, 0.22, 0.05]}>
-        <planeGeometry args={[0.66, 0.52]} />
-        <meshStandardMaterial color="#d94e4e" roughness={0.75} />
-      </mesh>
-      <mesh position={[0.35, 0.24, 0.05]}>
-        <planeGeometry args={[0.62, 0.44]} />
-        <meshStandardMaterial color="#eab308" roughness={0.75} />
-      </mesh>
-      <mesh position={[0.35, -0.3, 0.05]}>
-        <planeGeometry args={[0.62, 0.42]} />
-        <meshStandardMaterial color="#3898ec" roughness={0.75} />
-      </mesh>
-      <mesh position={[-0.42, -0.3, 0.05]}>
-        <planeGeometry args={[0.66, 0.38]} />
-        <meshStandardMaterial color="#e5e0d5" roughness={0.85} />
-      </mesh>
     </group>
   );
 }
@@ -179,7 +144,62 @@ function WaterCooler({ position }: { position: [number, number, number] }) {
   );
 }
 
-function FloorLamp({ position }: { position: [number, number, number] }) {
+function WallSconce({
+  position,
+  rotationY = 0,
+  on,
+  color,
+  intensity,
+  castLight = false,
+}: {
+  position: [number, number, number];
+  rotationY?: number;
+  on: boolean;
+  color: string;
+  intensity: number;
+  castLight?: boolean;
+}) {
+  return (
+    <group position={position} rotation={[0, rotationY, 0]}>
+      {/* Wall backplate */}
+      <mesh>
+        <boxGeometry args={[0.14, 0.34, 0.05]} />
+        <meshStandardMaterial color="#272a30" roughness={0.45} metalness={0.4} />
+      </mesh>
+      {/* Frosted warm sconce shade */}
+      <mesh position={[0, 0.02, 0.1]}>
+        <cylinderGeometry args={[0.09, 0.11, 0.24, 12]} />
+        <meshStandardMaterial
+          color={on ? color : '#d4d4d8'}
+          emissive={on ? color : '#000000'}
+          emissiveIntensity={on ? Math.min(2.2, 0.4 + intensity * 0.9) : 0}
+          roughness={0.6}
+        />
+      </mesh>
+      {on && castLight && intensity > 0.05 && (
+        <pointLight
+          position={[0, 0.05, 0.55]}
+          color={color}
+          intensity={intensity * 4.5}
+          distance={12}
+          decay={1.8}
+        />
+      )}
+    </group>
+  );
+}
+
+function FloorLamp({
+  position,
+  sconcesOn,
+  sconceColor,
+  sconceIntensity,
+}: {
+  position: [number, number, number];
+  sconcesOn: boolean;
+  sconceColor: string;
+  sconceIntensity: number;
+}) {
   return (
     <group position={position}>
       <mesh position={[0, 0.04, 0]} castShadow>
@@ -195,11 +215,20 @@ function FloorLamp({ position }: { position: [number, number, number] }) {
         <cylinderGeometry args={[0.2, 0.34, 0.42, 16]} />
         <meshStandardMaterial
           color="#f7efe1"
-          emissive="#fde68a"
-          emissiveIntensity={0.28}
+          emissive={sconcesOn ? sconceColor : '#fde68a'}
+          emissiveIntensity={sconcesOn ? Math.min(1.6, 0.25 + sconceIntensity * 0.7) : 0.12}
           roughness={0.8}
         />
       </mesh>
+      {sconcesOn && sconceIntensity > 0.1 && (
+        <pointLight
+          position={[0, 1.9, 0]}
+          color={sconceColor}
+          intensity={sconceIntensity * 5.2}
+          distance={11}
+          decay={1.8}
+        />
+      )}
     </group>
   );
 }
@@ -284,7 +313,10 @@ function CoffeeBar({ position }: { position: [number, number, number] }) {
   );
 }
 
-export const StudioEnvironment: React.FC<{ meeting: MeetingSession | null }> = ({ meeting }) => {
+export const StudioEnvironment: React.FC<{
+  meeting: MeetingSession | null;
+  theme: RoomThemeConfig;
+}> = ({ meeting, theme }) => {
   const floorW = 25.8;
   const floorD = 21.8;
   const floorCenterX = 1.8;
@@ -292,24 +324,34 @@ export const StudioEnvironment: React.FC<{ meeting: MeetingSession | null }> = (
   const wallH = 3.2;
   const wallThick = 0.32;
 
+  const wallMain = theme.wallColor;
+  const wallLeft = shadeHex(theme.wallColor, -0.035);
+  const wallWainscot = shadeHex(theme.wallColor, -0.09);
+  const trimColor = theme.trimColor;
+  const slabColor = shadeHex(theme.trimColor, -0.04);
+  const floorMain = theme.floorColor;
+  const meetingFloor = shadeHex(theme.floorColor, -0.055);
+  const meetingRug = shadeHex(theme.floorColor, -0.11);
+  const loungeCarpet = shadeHex(theme.floorColor, -0.045);
+
   return (
     <group>
       {/* Solid Architectural Diorama Slab Base */}
       <mesh position={[floorCenterX, -0.32, floorCenterZ]} receiveShadow>
         <boxGeometry args={[floorW + 0.6, 0.64, floorD + 0.6]} />
-        <meshStandardMaterial color="#272a30" roughness={0.85} />
+        <meshStandardMaterial color={slabColor} roughness={0.85} />
       </mesh>
 
-      {/* Main Warm Cream Office Floor */}
+      {/* Main Office Floor */}
       <mesh position={[floorCenterX, 0.01, floorCenterZ]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[floorW, floorD]} />
-        <meshStandardMaterial color="#ebe4d3" roughness={0.88} metalness={0.02} />
+        <meshStandardMaterial color={floorMain} roughness={0.88} metalness={0.02} />
       </mesh>
 
-      {/* Enclosed Small Meeting Room Floor (distinct warm oat/wood-tone carpet) */}
+      {/* Enclosed Small Meeting Room Floor */}
       <mesh position={[-6.3, 0.02, -5.6]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[9.1, 7.9]} />
-        <meshStandardMaterial color="#ddd3be" roughness={0.92} />
+        <meshStandardMaterial color={meetingFloor} roughness={0.92} />
       </mesh>
 
       {/* Circular Accent Rug under Meeting Table */}
@@ -319,13 +361,13 @@ export const StudioEnvironment: React.FC<{ meeting: MeetingSession | null }> = (
         receiveShadow
       >
         <circleGeometry args={[3.15, 36]} />
-        <meshStandardMaterial color="#cfc3ab" roughness={0.94} />
+        <meshStandardMaterial color={meetingRug} roughness={0.94} />
       </mesh>
 
       {/* Rest Lounge Soft Carpet Floor (Right Wing: x = 7.6 .. 14.3) */}
       <mesh position={[10.95, 0.02, 1.0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[6.5, 19.8]} />
-        <meshStandardMaterial color="#dfd9ca" roughness={0.93} />
+        <meshStandardMaterial color={loungeCarpet} roughness={0.93} />
       </mesh>
 
       {/* Subtle Warm Welcome Runner Rug by Entrance Door */}
@@ -334,27 +376,57 @@ export const StudioEnvironment: React.FC<{ meeting: MeetingSession | null }> = (
         <meshStandardMaterial color="#c99b70" roughness={0.94} />
       </mesh>
 
-      {/* Back-Right Exterior Wall (along z = -9.8) */}
+      {/* Back-Right Exterior Wall (along z = -9.8) with Architectural Wainscot & Top Trim */}
       <group position={[floorCenterX, wallH / 2, -9.8]}>
         <mesh castShadow receiveShadow>
           <boxGeometry args={[floorW + wallThick, wallH, wallThick]} />
-          <meshStandardMaterial color="#cfd3da" roughness={0.85} />
+          <meshStandardMaterial color={wallMain} roughness={0.85} />
         </mesh>
+        {/* Subtle lower wainscot trim */}
+        <mesh position={[0, -wallH / 2 + 0.14, wallThick / 2 + 0.015]} receiveShadow>
+          <boxGeometry args={[floorW, 0.28, 0.03]} />
+          <meshStandardMaterial color={wallWainscot} roughness={0.82} />
+        </mesh>
+        {/* Subtle warm LED cove accent strip under top cap */}
+        {theme.wallSconcesOn && (
+          <mesh position={[0, wallH / 2 - 0.08, wallThick / 2 + 0.015]}>
+            <boxGeometry args={[floorW - 0.4, 0.05, 0.02]} />
+            <meshStandardMaterial
+              color={theme.sconceColor}
+              emissive={theme.sconceColor}
+              emissiveIntensity={Math.min(1.8, 0.25 + theme.sconceIntensity * 0.85)}
+            />
+          </mesh>
+        )}
         <mesh position={[0, wallH / 2 + 0.04, 0]}>
           <boxGeometry args={[floorW + wallThick + 0.02, 0.08, wallThick + 0.02]} />
-          <meshStandardMaterial color="#2f333c" roughness={0.7} />
+          <meshStandardMaterial color={trimColor} roughness={0.7} />
         </mesh>
       </group>
 
-      {/* Back-Left Exterior Wall (along x = -11.1) */}
+      {/* Back-Left Exterior Wall (along x = -11.1) with Architectural Wainscot & Top Trim */}
       <group position={[-11.1, wallH / 2, floorCenterZ]}>
         <mesh castShadow receiveShadow>
           <boxGeometry args={[wallThick, wallH, floorD]} />
-          <meshStandardMaterial color="#c6cbd3" roughness={0.85} />
+          <meshStandardMaterial color={wallLeft} roughness={0.85} />
         </mesh>
+        <mesh position={[wallThick / 2 + 0.015, -wallH / 2 + 0.14, 0]} receiveShadow>
+          <boxGeometry args={[0.03, 0.28, floorD - 0.3]} />
+          <meshStandardMaterial color={wallWainscot} roughness={0.82} />
+        </mesh>
+        {theme.wallSconcesOn && (
+          <mesh position={[wallThick / 2 + 0.015, wallH / 2 - 0.08, 0]}>
+            <boxGeometry args={[0.02, 0.05, floorD - 0.4]} />
+            <meshStandardMaterial
+              color={theme.sconceColor}
+              emissive={theme.sconceColor}
+              emissiveIntensity={Math.min(1.8, 0.25 + theme.sconceIntensity * 0.85)}
+            />
+          </mesh>
+        )}
         <mesh position={[0, wallH / 2 + 0.04, 0]}>
           <boxGeometry args={[wallThick + 0.02, 0.08, floorD + 0.02]} />
-          <meshStandardMaterial color="#2f333c" roughness={0.7} />
+          <meshStandardMaterial color={trimColor} roughness={0.7} />
         </mesh>
       </group>
 
@@ -364,7 +436,7 @@ export const StudioEnvironment: React.FC<{ meeting: MeetingSession | null }> = (
         {/* Lower solid wainscot base */}
         <mesh position={[0, 0.45, 0]} castShadow receiveShadow>
           <boxGeometry args={[0.2, 0.9, 8.0]} />
-          <meshStandardMaterial color="#cfd3da" roughness={0.85} />
+          <meshStandardMaterial color={wallMain} roughness={0.85} />
         </mesh>
         {/* Architectural glass panel */}
         <mesh position={[0, 1.55, 0]}>
@@ -374,7 +446,7 @@ export const StudioEnvironment: React.FC<{ meeting: MeetingSession | null }> = (
         {/* Top frame & cutaway cap */}
         <mesh position={[0, 2.24, 0]} castShadow>
           <boxGeometry args={[0.22, 0.1, 8.04]} />
-          <meshStandardMaterial color="#2f333c" roughness={0.7} />
+          <meshStandardMaterial color={trimColor} roughness={0.7} />
         </mesh>
         {/* Vertical dark aluminum mullions */}
         {[-3.9, -1.3, 1.3, 3.9].map((mz) => (
@@ -390,7 +462,7 @@ export const StudioEnvironment: React.FC<{ meeting: MeetingSession | null }> = (
       <group position={[-7.62, 0, -1.6]}>
         <mesh position={[0, 0.45, 0]} castShadow receiveShadow>
           <boxGeometry args={[6.65, 0.9, 0.2]} />
-          <meshStandardMaterial color="#cfd3da" roughness={0.85} />
+          <meshStandardMaterial color={wallMain} roughness={0.85} />
         </mesh>
         <mesh position={[0, 1.55, 0]}>
           <boxGeometry args={[6.45, 1.3, 0.06]} />
@@ -398,7 +470,7 @@ export const StudioEnvironment: React.FC<{ meeting: MeetingSession | null }> = (
         </mesh>
         <mesh position={[0, 2.24, 0]} castShadow>
           <boxGeometry args={[6.68, 0.1, 0.22]} />
-          <meshStandardMaterial color="#2f333c" roughness={0.7} />
+          <meshStandardMaterial color={trimColor} roughness={0.7} />
         </mesh>
         {[-3.2, -1.1, 1.1, 3.25].map((mx) => (
           <mesh key={mx} position={[mx, 1.55, 0]}>
@@ -412,11 +484,11 @@ export const StudioEnvironment: React.FC<{ meeting: MeetingSession | null }> = (
       <group position={[-1.98, 1.12, -1.6]}>
         <mesh castShadow receiveShadow>
           <boxGeometry args={[0.66, 2.24, 0.2]} />
-          <meshStandardMaterial color="#cfd3da" roughness={0.85} />
+          <meshStandardMaterial color={wallMain} roughness={0.85} />
         </mesh>
         <mesh position={[0, 1.14, 0]}>
           <boxGeometry args={[0.68, 0.08, 0.22]} />
-          <meshStandardMaterial color="#2f333c" roughness={0.7} />
+          <meshStandardMaterial color={trimColor} roughness={0.7} />
         </mesh>
       </group>
 
@@ -424,7 +496,7 @@ export const StudioEnvironment: React.FC<{ meeting: MeetingSession | null }> = (
       <group position={[-3.3, 2.24, -1.6]}>
         <mesh castShadow>
           <boxGeometry args={[2.1, 0.12, 0.2]} />
-          <meshStandardMaterial color="#2f333c" roughness={0.6} />
+          <meshStandardMaterial color={trimColor} roughness={0.6} />
         </mesh>
         <Text
           position={[0, 0.22, 0.06]}
@@ -442,21 +514,21 @@ export const StudioEnvironment: React.FC<{ meeting: MeetingSession | null }> = (
       <group position={[7.45, 1.1, -5.6]}>
         <mesh castShadow receiveShadow>
           <boxGeometry args={[0.24, 2.2, 8.0]} />
-          <meshStandardMaterial color="#cfd3da" roughness={0.85} />
+          <meshStandardMaterial color={wallMain} roughness={0.85} />
         </mesh>
         <mesh position={[0, 1.14, 0]}>
           <boxGeometry args={[0.26, 0.08, 8.02]} />
-          <meshStandardMaterial color="#2f333c" roughness={0.7} />
+          <meshStandardMaterial color={trimColor} roughness={0.7} />
         </mesh>
       </group>
       <group position={[7.45, 1.1, 6.9]}>
         <mesh castShadow receiveShadow>
           <boxGeometry args={[0.24, 2.2, 9.0]} />
-          <meshStandardMaterial color="#cfd3da" roughness={0.85} />
+          <meshStandardMaterial color={wallMain} roughness={0.85} />
         </mesh>
         <mesh position={[0, 1.14, 0]}>
           <boxGeometry args={[0.26, 0.08, 9.02]} />
-          <meshStandardMaterial color="#2f333c" roughness={0.7} />
+          <meshStandardMaterial color={trimColor} roughness={0.7} />
         </mesh>
       </group>
 
@@ -464,11 +536,11 @@ export const StudioEnvironment: React.FC<{ meeting: MeetingSession | null }> = (
       <group position={[-8.1, 1.25, 9.6]}>
         <mesh castShadow receiveShadow>
           <boxGeometry args={[5.8, 2.5, 0.28]} />
-          <meshStandardMaterial color="#c9ced6" roughness={0.85} />
+          <meshStandardMaterial color={wallLeft} roughness={0.85} />
         </mesh>
         <mesh position={[0, 1.29, 0]}>
           <boxGeometry args={[5.82, 0.08, 0.3]} />
-          <meshStandardMaterial color="#2f333c" roughness={0.7} />
+          <meshStandardMaterial color={trimColor} roughness={0.7} />
         </mesh>
         <mesh position={[0.4, -0.25, 0.16]} castShadow>
           <boxGeometry args={[1.45, 2.0, 0.08]} />
@@ -480,15 +552,84 @@ export const StudioEnvironment: React.FC<{ meeting: MeetingSession | null }> = (
         </mesh>
       </group>
 
-      {/* === WALL DECOR & WHITEBOARD === */}
-      {/* Bauhaus Art inside the Meeting Room (Left Wall) */}
-      <BauhausWallArt position={[-10.9, 1.9, -5.6]} rotationY={Math.PI / 2} />
+      {/* === ARCHITECTURAL WALL SCONCES (Custom Light Color & Intensity) === */}
+      <WallSconce
+        position={[-10.91, 2.25, -3.2]}
+        rotationY={Math.PI / 2}
+        on={theme.wallSconcesOn}
+        color={theme.sconceColor}
+        intensity={theme.sconceIntensity}
+        castLight
+      />
+      <WallSconce
+        position={[-10.91, 2.25, 3.0]}
+        rotationY={Math.PI / 2}
+        on={theme.wallSconcesOn}
+        color={theme.sconceColor}
+        intensity={theme.sconceIntensity}
+        castLight
+      />
+      <WallSconce
+        position={[1.75, 2.35, -9.62]}
+        rotationY={0}
+        on={theme.wallSconcesOn}
+        color={theme.sconceColor}
+        intensity={theme.sconceIntensity}
+        castLight
+      />
+      <WallSconce
+        position={[8.1, 2.35, -9.62]}
+        rotationY={0}
+        on={theme.wallSconcesOn}
+        color={theme.sconceColor}
+        intensity={theme.sconceIntensity}
+      />
 
-      {/* Wall-Mounted TV on Left Wall (main office floor) */}
-      <mesh position={[-10.9, 1.85, 3.2]} rotation={[0, Math.PI / 2, 0]}>
-        <boxGeometry args={[1.9, 1.1, 0.08]} />
-        <meshStandardMaterial color="#1f232b" roughness={0.4} />
-      </mesh>
+      {/* === PIXEL-ART MEME & FAMOUS PORTRAIT WALL GALLERY === */}
+      {/* 1. Meeting Room Left Wall (default: Einstein) */}
+      <PixelWallArt
+        artId={theme.gallery.meetingWall}
+        position={[-10.9, 1.92, -5.6]}
+        rotationY={Math.PI / 2}
+        width={1.7}
+        height={1.6}
+      />
+
+      {/* 2. Back Wall above GM Executive Corner (default: Mona Lisa) */}
+      <PixelWallArt
+        artId={theme.gallery.gmBackWall}
+        position={[0.25, 2.05, -9.6]}
+        rotationY={0}
+        width={1.55}
+        height={1.48}
+      />
+
+      {/* 3. Open Office Left Wall — Upper Frame (default: "This Is Fine" Dog Meme) */}
+      <PixelWallArt
+        artId={theme.gallery.deskWallTop}
+        position={[-10.9, 1.92, 0.95]}
+        rotationY={Math.PI / 2}
+        width={1.68}
+        height={1.58}
+      />
+
+      {/* 4. Open Office Left Wall — Lower Frame (default: Doge Meme) */}
+      <PixelWallArt
+        artId={theme.gallery.deskWallBottom}
+        position={[-10.9, 1.92, 4.95]}
+        rotationY={Math.PI / 2}
+        width={1.68}
+        height={1.58}
+      />
+
+      {/* 5. Rest Lounge Partition Wall (default: Nyan Cat Meme) */}
+      <PixelWallArt
+        artId={theme.gallery.loungeWall}
+        position={[7.62, 1.28, 6.2]}
+        rotationY={Math.PI / 2}
+        width={1.36}
+        height={1.24}
+      />
 
       {/* Wall-Mounted Scrum Topic Whiteboard INSIDE the Small Meeting Room */}
       <group position={[-6.3, 1.9, -9.6]}>
@@ -534,7 +675,7 @@ export const StudioEnvironment: React.FC<{ meeting: MeetingSession | null }> = (
         </Text>
       </group>
 
-      {/* Open Office Back Wall Decor: Sprint Sticky-Note Pinboard + Bookshelf Credenza + Water Cooler (shifted neatly right of GM Corner) */}
+      {/* Open Office Back Wall Decor: Sprint Sticky-Note Pinboard + Bookshelf Credenza + Water Cooler */}
       <SprintPinboard position={[4.1, 2.05, -9.6]} />
       <BookshelfCredenza position={[4.1, 0, -9.15]} />
       <WaterCooler position={[6.55, 0, -9.05]} />
@@ -543,7 +684,7 @@ export const StudioEnvironment: React.FC<{ meeting: MeetingSession | null }> = (
       <group position={[10.5, 2.05, -9.6]}>
         <mesh castShadow>
           <boxGeometry args={[3.6, 0.9, 0.06]} />
-          <meshStandardMaterial color="#2f333c" roughness={0.5} />
+          <meshStandardMaterial color={trimColor} roughness={0.5} />
         </mesh>
         <Text
           position={[0, 0.14, 0.05]}
@@ -569,10 +710,15 @@ export const StudioEnvironment: React.FC<{ meeting: MeetingSession | null }> = (
 
       {/* Rest Lounge Furniture (Sofas, Armchair, Coffee Table, Floor Lamp, Coffee Bar) */}
       <LoungeSofa position={[10.6, 0, -6.9]} rotationY={0} color="#68857d" width={2.9} />
-      <LoungeSofa position={[12.8, 0, -0.7]} rotationY={-Math.PI / 2} color="#7d6cb3" width={3.0} />
-      <LoungeSofa position={[12.8, 0, 5.1]} rotationY={-Math.PI / 2} color="#7d6cb3" width={3.0} />
+      <LoungeSofa position={[12.8, 0, -0.7]} rotationY={-Math.PI / 2} color={theme.sofaColor} width={3.0} />
+      <LoungeSofa position={[12.8, 0, 5.1]} rotationY={-Math.PI / 2} color={theme.sofaColor} width={3.0} />
       <LoungeSofa position={[8.9, 0, 5.2]} rotationY={Math.PI / 2} color="#68857d" width={1.3} />
-      <FloorLamp position={[8.4, 0, 3.6]} />
+      <FloorLamp
+        position={[8.4, 0, 3.6]}
+        sconcesOn={theme.wallSconcesOn}
+        sconceColor={theme.sconceColor}
+        sconceIntensity={theme.sconceIntensity}
+      />
 
       {/* Low Oak Coffee Table in center of Rest Lounge */}
       <group position={[10.4, 0, -0.7]}>

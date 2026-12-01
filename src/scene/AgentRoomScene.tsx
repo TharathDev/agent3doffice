@@ -8,10 +8,12 @@ import { AgentAvatar } from './AgentAvatar';
 import { MeetingRoom } from './MeetingRoom';
 import { GMCorner } from './GMCorner';
 import { CameraRig, type CameraGoal } from './CameraRig';
+import { shadeHex, type RoomThemeConfig } from './roomTheme';
 
 interface AgentRoomSceneProps {
   agents: AgentSession[];
   meeting: MeetingSession | null;
+  theme: RoomThemeConfig;
   selectedAgentId: string | null;
   cameraGoal: CameraGoal | null;
   spinPercent: number;
@@ -23,6 +25,7 @@ interface AgentRoomSceneProps {
 export const AgentRoomScene: React.FC<AgentRoomSceneProps> = ({
   agents,
   meeting,
+  theme,
   selectedAgentId,
   cameraGoal,
   spinPercent,
@@ -54,16 +57,22 @@ export const AgentRoomScene: React.FC<AgentRoomSceneProps> = ({
         camera={{ position: [21, 19, 22], fov: 28, near: 0.5, far: 140 }}
         onPointerMissed={() => onSelectAgent(null)}
       >
-        {/* Clean neutral matte backdrop framing the warm office diorama */}
-        <color attach="background" args={['#141518']} />
+        {/* Customizable matte backdrop framing the office diorama */}
+        <color attach="background" args={[theme.backdropColor]} />
 
-        {/* Clean warm daylight architectural lighting (zero neon glow) */}
-        <ambientLight intensity={0.95} color="#fffcf5" />
-        <hemisphereLight args={['#ffffff', '#d6cfc0', 0.55]} />
+        {/* Customizable architectural lighting (ambient + hemisphere + directional sun) */}
+        <ambientLight intensity={theme.ambientIntensity} color={theme.lightColor} />
+        <hemisphereLight
+          args={[
+            theme.lightColor,
+            shadeHex(theme.floorColor, -0.14),
+            Math.max(0.2, theme.ambientIntensity * 0.56),
+          ]}
+        />
         <directionalLight
-          position={[14, 24, 16]}
-          intensity={1.15}
-          color="#fffaf0"
+          position={theme.sunPosition}
+          intensity={theme.sunIntensity}
+          color={theme.lightColor}
           castShadow
           shadow-mapSize-width={2048}
           shadow-mapSize-height={2048}
@@ -74,7 +83,7 @@ export const AgentRoomScene: React.FC<AgentRoomSceneProps> = ({
           shadow-bias={-0.0004}
         />
 
-        <StudioEnvironment meeting={meeting} />
+        <StudioEnvironment meeting={meeting} theme={theme} />
 
         {/* Warm Wooden Desks & Rolling Office Chairs */}
         {desks.map((slot) => {
