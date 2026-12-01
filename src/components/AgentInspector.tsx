@@ -28,6 +28,7 @@ interface AgentInspectorProps {
   meeting: MeetingSession | null;
   expanded: boolean;
   onToggleExpand: () => void;
+  onFocusAgent?: () => void;
   onNewAgent: () => void;
   onClose: () => void;
   onToggleMeeting: (agentId: string) => void;
@@ -52,6 +53,7 @@ export const AgentInspector: React.FC<AgentInspectorProps> = ({
   meeting,
   expanded,
   onToggleExpand,
+  onFocusAgent,
   onNewAgent,
   onClose,
   onToggleMeeting,
@@ -116,6 +118,7 @@ export const AgentInspector: React.FC<AgentInspectorProps> = ({
     e.preventDefault();
     const clean = prompt.trim();
     if (!clean || sending || !agent.canReceiveMessages) return;
+    onFocusAgent?.();
     setSending(true);
     setPrompt('');
     try {
@@ -428,6 +431,7 @@ export const AgentInspector: React.FC<AgentInspectorProps> = ({
           ref={inputRef}
           rows={2}
           value={prompt}
+          onFocus={() => onFocusAgent?.()}
           onChange={(e) => setPrompt(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {

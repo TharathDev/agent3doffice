@@ -199,6 +199,36 @@ export const App: React.FC = () => {
     });
   }, []);
 
+  const focusAgentPosition = useCallback(
+    (pos?: Vec3, opts?: { offsetForDrawer?: boolean }) => {
+      if (!pos) return;
+      camSeq.current += 1;
+      // Offset look-at slightly along camera screen-right so the agent sits centered in the
+      // visible 3D window beside the 520px right-hand Conversation Drawer.
+      const shift = opts?.offsetForDrawer === false ? 0 : rosterOpen ? 1.15 : 1.75;
+      const az = Math.PI / 4 + (spinPercent / 100) * Math.PI;
+      const rightX = Math.cos(az);
+      const rightZ = -Math.sin(az);
+      setCameraGoal({
+        target: [pos.x + rightX * shift, 0.55, pos.z + rightZ * shift],
+        distance: 12.5,
+        seq: camSeq.current,
+      });
+    },
+    [rosterOpen, spinPercent]
+  );
+
+  const focusAgentById = useCallback(
+    (agentId: string, agentsList: AgentSession[] = snapshot.agents) => {
+      const { placements } = computeAgentPlacements(agentsList);
+      const match = placements.find((p) => p.agent.id === agentId);
+      if (match) {
+        focusAgentPosition(match.targetPosition, { offsetForDrawer: true });
+      }
+    },
+    [focusAgentPosition, snapshot.agents]
+  );
+
   const handleAgentSpawned = useCallback(
     (agent: AgentSession) => {
       // Open the office entrance door and let the new specialist run from the door to their working desk!
@@ -217,17 +247,20 @@ export const App: React.FC = () => {
         });
       }, 9000);
 
-      // Optimistically show the new agent right away even before the next WS snapshot frame
+      // Optimistically show the new agent right away and zoom straight to their assigned working desk
+      const nextAgents = snapshot.agents.some((a) => a.id === agent.id)
+        ? snapshot.agents
+        : [agent, ...snapshot.agents];
       setSnapshot((prev) => {
         if (prev.agents.some((a) => a.id === agent.id)) return prev;
         return { ...prev, agents: [agent, ...prev.agents] };
       });
       setCustomizerOpen(false);
       setSelectedAgentId(agent.id);
-      moveCameraToPreset('overview');
-      notify('success', `${agent.name} (${agent.role}) entered the office and is heading to a desk!`);
+      focusAgentById(agent.id, nextAgents);
+      notify('success', `${agent.name} (${agent.role}) entered the office and is running to a desk!`);
     },
-    [moveCameraToPreset, notify]
+    [focusAgentById, notify, snapshot.agents]
   );
 
   const stepSpin = useCallback((deltaPct: number) => {
@@ -239,16 +272,6 @@ export const App: React.FC = () => {
     setZoomStepSignal({ delta, seq: camSeq.current });
   }, []);
 
-  const focusAgentPosition = useCallback((pos?: Vec3) => {
-    if (!pos) return;
-    camSeq.current += 1;
-    setCameraGoal({
-      target: [pos.x, 0.4, pos.z],
-      distance: 17,
-      seq: camSeq.current,
-    });
-  }, []);
-
   const handleSelectAgent = useCallback(
     (agentId: string | null, pos?: Vec3) => {
       setSelectedAgentId(agentId);
@@ -256,15 +279,14 @@ export const App: React.FC = () => {
         setChatExpanded(false);
         return;
       }
+      setCustomizerOpen(false);
       if (pos) {
-        focusAgentPosition(pos);
+        focusAgentPosition(pos, { offsetForDrawer: true });
       } else {
-        const { placements } = computeAgentPlacements(snapshot.agents);
-        const match = placements.find((p) => p.agent.id === agentId);
-        if (match) focusAgentPosition(match.targetPosition);
+        focusAgentById(agentId);
       }
     },
-    [focusAgentPosition, snapshot.agents]
+    [focusAgentById, focusAgentPosition]
   );
 
   const handleToggleAgentMeeting = useCallback(
@@ -555,6 +577,7 @@ export const App: React.FC = () => {
           meeting={snapshot.meeting}
           expanded={chatExpanded}
           onToggleExpand={() => setChatExpanded((v) => !v)}
+          onFocusAgent={() => focusAgentById(selectedAgent.id)}
           onNewAgent={() => {
             setChatExpanded(false);
             setSelectedAgentId(null);
@@ -628,16 +651,10 @@ export const App: React.FC = () => {
         />
       )}
 
-      {/* V2 Vertical Camera Controls Dock (Bottom-Right) */}
-      {!(selectedAgent && !customizerOpen && chatExpanded) && (
+      {/* V2 Vertical Camera Controls Dock (Bottom-Right — cleanly hidden while an agent conversation is open so zero overlap) */}
+      {!selectedAgent && (
         <nav
-          className={`camera-dock-vertical ${
-            customizerOpen
-              ? 'is-shifted-customizer'
-              : selectedAgent
-                ? 'is-shifted-chat'
-                : ''
-          }`}
+          className={`camera-dock-vertical ${customizerOpen ? 'is-shifted-customizer' : ''}`}
           aria-label="Room View Controls"
         >
         <div className="cam-v-group">
