@@ -17,6 +17,8 @@ import {
   Github,
   Star,
   AlertCircle,
+  Bell,
+  BellOff,
 } from 'lucide-react';
 import type {
   AgentProvider,
@@ -43,6 +45,13 @@ import {
 } from './scene/roomLayout';
 import { loadRoomTheme, saveRoomTheme, type RoomThemeConfig } from './scene/roomTheme';
 import { loadRoleProfiles, saveRoleProfiles, type RoleProfile } from './config/roleProfiles';
+import {
+  loadAlertsEnabled,
+  notifyDesktopIfHidden,
+  playStudioChime,
+  requestDesktopNotificationPermission,
+  saveAlertsEnabled,
+} from './utils/studioAlerts';
 import type { CameraGoal } from './scene/CameraRig';
 import { AgentInspector } from './components/AgentInspector';
 import { BrandMark } from './components/BrandMark';
@@ -103,6 +112,9 @@ export const App: React.FC = () => {
   const [chatExpanded, setChatExpanded] = useState(false);
   const [roomTheme, setRoomTheme] = useState<RoomThemeConfig>(() => loadRoomTheme());
   const [roleProfiles, setRoleProfiles] = useState<RoleProfile[]>(() => loadRoleProfiles());
+  const [alertsEnabled, setAlertsEnabled] = useState<boolean>(() => loadAlertsEnabled());
+  const prevWaitingIdsRef = useRef<Set<string>>(new Set());
+  const prevExecRunningRef = useRef<boolean>(false);
   const [providerCatalog, setProviderCatalog] = useState<ProviderModelCatalog | null>(null);
   const [loadingCatalog, setLoadingCatalog] = useState(false);
   const [doorOpenUntil, setDoorOpenUntil] = useState<number>(0);
@@ -238,6 +250,44 @@ export const App: React.FC = () => {
     const waiting = snapshot.agents.filter((a) => a.status === 'waiting').length;
     return { total: snapshot.agents.length, atDesks, resting, waiting };
   }, [snapshot.agents]);
+
+  // Subtle audio chime + optional desktop alert when an agent asks for GM attention or a schedule completes
+  useEffect(() => {
+    const currentWaiting = snapshot.agents.filter((a) => a.status === 'waiting');
+    const prevWaiting = prevWaitingIdsRef.current;
+    const newlyWaiting = currentWaiting.filter((a) => !prevWaiting.has(a.id));
+    prevWaitingIdsRef.current = new Set(currentWaiting.map((a) => a.id));
+
+    const execRunning = Boolean(snapshot.meeting?.execution?.running);
+    const execJustFinished = prevExecRunningRef.current && !execRunning;
+    prevExecRunningRef.current = execRunning;
+
+    if (!alertsEnabled) return;
+    if (newlyWaiting.length > 0) {
+      playStudioChime('attention');
+      const who = newlyWaiting.map((a) => a.name).join(', ');
+      notifyDesktopIfHidden('Agent needs your attention', `${who} is waiting for your input.`);
+    } else if (execJustFinished && snapshot.meeting) {
+      playStudioChime('complete');
+      notifyDesktopIfHidden(
+        'Scheduled execution finished',
+        `"${snapshot.meeting.topic}" steps completed — agents returned to Rest Lounge.`
+      );
+    }
+  }, [snapshot.agents, snapshot.meeting, alertsEnabled]);
+
+  const handleToggleAlerts = () => {
+    const next = !alertsEnabled;
+    setAlertsEnabled(next);
+    saveAlertsEnabled(next);
+    if (next) {
+      void requestDesktopNotificationPermission();
+      playStudioChime('complete');
+      notify('info', 'Studio alerts & chimes enabled');
+    } else {
+      notify('info', 'Studio alerts muted');
+    }
+  };
 
   const recentWorkspaces = useMemo(() => {
     const seen = new Set<string>();
@@ -585,6 +635,20 @@ export const App: React.FC = () => {
             <span>GitHub</span>
             <Star size={12} className="gh-star-icon" />
           </a>
+
+          <button
+            type="button"
+            className={`icon-btn ${alertsEnabled ? '' : 'is-muted'}`}
+            aria-label={alertsEnabled ? 'Mute studio alerts' : 'Enable studio alerts'}
+            title={
+              alertsEnabled
+                ? 'Studio alerts ON (chime & desktop notice on waiting / schedule done) — click to mute'
+                : 'Studio alerts muted — click to enable'
+            }
+            onClick={handleToggleAlerts}
+          >
+            {alertsEnabled ? <Bell size={14} /> : <BellOff size={14} />}
+          </button>
 
           <button
             type="button"
