@@ -1,6 +1,6 @@
 {
   "name": "agent3doffice",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Watch your local Claude Code, Codex & Gemini agents work in a live 3D isometric office and run multi-agent ClawChat meetings — zero cloud backend.",
   "keywords": [
     "ai",
@@ -16,12 +16,12 @@
   "homepage": "https://agent3doffice.space",
   "repository": {
     "type": "git",
-    "url": "https://github.com/TharathDev/ai-rooms.git"
+    "url": "git+https://github.com/TharathDev/ai-rooms.git"
   },
   "license": "MIT",
   "type": "module",
   "bin": {
-    "agent3doffice": "./bin/agent3doffice.js"
+    "agent3doffice": "bin/agent3doffice.js"
   },
   "files": [
     "bin",
