@@ -2,7 +2,7 @@
 import os from 'node:os';
 import path from 'node:path';
 
-const DEFAULT_UI_URL = 'https://agent-rooms-cyan.vercel.app';
+const DEFAULT_UI_URL = 'https://agent3doffice.space';
 const rawArgs = process.argv.slice(2);
 
 if (rawArgs.includes('--help') || rawArgs.includes('-h')) {

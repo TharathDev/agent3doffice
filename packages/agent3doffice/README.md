@@ -8,7 +8,7 @@
 npx agent3doffice
 ```
 
-> **Live Web Studio:** [https://agent-rooms-cyan.vercel.app](https://agent-rooms-cyan.vercel.app) · **Source:** [github.com/TharathDev/ai-rooms](https://github.com/TharathDev/ai-rooms)
+> **Live Web Studio:** [https://agent3doffice.space](https://agent3doffice.space) · **Source:** [github.com/TharathDev/ai-rooms](https://github.com/TharathDev/ai-rooms)
 
 ---
 

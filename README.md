@@ -8,7 +8,7 @@
 npx agent3doffice
 ```
 
-> **Live Web Studio:** [https://agent-rooms-cyan.vercel.app](https://agent-rooms-cyan.vercel.app) · **npm:** [npmjs.com/package/agent3doffice](https://www.npmjs.com/package/agent3doffice)
+> **Live Web Studio:** [https://agent3doffice.space](https://agent3doffice.space) · **npm:** [npmjs.com/package/agent3doffice](https://www.npmjs.com/package/agent3doffice)
 
 ---
 
@@ -40,7 +40,7 @@ Pick specialists by role (**Tech Lead**, **Backend**, **DB Architect**, **UI/UX 
 ```bash
 npx agent3doffice
 ```
-Starts the local bridge on `http://127.0.0.1:4310`, generates a one-time pairing token, stores state cleanly in `~/.agent3doffice/`, and opens `https://agent-rooms-cyan.vercel.app` paired automatically.
+Starts the local bridge on `http://127.0.0.1:4310`, generates a one-time pairing token, stores state cleanly in `~/.agent3doffice/`, and opens `https://agent3doffice.space` paired automatically.
 
 ### Option B: Run Locally from Source
 ```bash

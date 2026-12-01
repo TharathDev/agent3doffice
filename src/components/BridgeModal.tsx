@@ -37,10 +37,14 @@ export const BridgeModal: React.FC<BridgeModalProps> = ({
 
   const hostedOnline = isHostedRemoteOrigin();
   const uiOrigin =
-    typeof window !== 'undefined' ? window.location.origin : 'https://agent-rooms-cyan.vercel.app';
-  const defaultVercelOrigin = 'https://agent-rooms-cyan.vercel.app';
+    typeof window !== 'undefined' ? window.location.origin : 'https://agent3doffice.space';
+  const builtInOrigins = new Set([
+    'https://agent3doffice.space',
+    'https://www.agent3doffice.space',
+    'https://agent-rooms-cyan.vercel.app',
+  ]);
   const startCmd =
-    hostedOnline && uiOrigin !== defaultVercelOrigin
+    hostedOnline && !builtInOrigins.has(uiOrigin)
       ? `npx agent3doffice --ui ${uiOrigin}`
       : 'npx agent3doffice';
 

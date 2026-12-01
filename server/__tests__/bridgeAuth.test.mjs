@@ -28,10 +28,14 @@ test('isAllowedBridgeOrigin permits localhost, *.vercel.app, and explicit origin
   assert.equal(isAllowedBridgeOrigin(undefined), true);
   assert.equal(isAllowedBridgeOrigin('http://127.0.0.1:4310'), true);
   assert.equal(isAllowedBridgeOrigin('http://localhost:5173'), true);
+  assert.equal(isAllowedBridgeOrigin('https://agent3doffice.space'), true);
+  assert.equal(isAllowedBridgeOrigin('https://www.agent3doffice.space'), true);
   assert.equal(isAllowedBridgeOrigin('https://agent-rooms-abc.vercel.app'), true);
   assert.equal(isAllowedBridgeOrigin('https://rooms.example.com', ['https://rooms.example.com']), true);
 
   assert.equal(isAllowedBridgeOrigin('https://evil.example.com'), false);
+  assert.equal(isAllowedBridgeOrigin('http://agent3doffice.space'), false);
+  assert.equal(isAllowedBridgeOrigin('https://agent3doffice.space.evil.com'), false);
   assert.equal(isAllowedBridgeOrigin('http://agent-rooms.vercel.app'), false);
   assert.equal(isAllowedBridgeOrigin('https://vercel.app.evil.com'), false);
 });

@@ -101,7 +101,13 @@ export function isAllowedBridgeOrigin(
     return true;
   }
 
-  if (parsed.protocol === 'https:' && (host === 'vercel.app' || host.endsWith('.vercel.app'))) {
+  if (
+    parsed.protocol === 'https:' &&
+    (host === 'agent3doffice.space' ||
+      host === 'www.agent3doffice.space' ||
+      host === 'vercel.app' ||
+      host.endsWith('.vercel.app'))
+  ) {
     return true;
   }
 
