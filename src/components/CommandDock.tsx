@@ -12,7 +12,11 @@ import {
   X,
 } from 'lucide-react';
 import type { AgentSession } from '../../shared/types';
-import { formatRoleModelLabel, type RoleProfile } from '../config/roleProfiles';
+import {
+  buildRolePersonaPrompt,
+  formatRoleModelLabel,
+  type RoleProfile,
+} from '../config/roleProfiles';
 import { PROVIDER_COLORS } from '../scene/roomLayout';
 import { roomApi } from '../api/roomClient';
 
@@ -86,12 +90,14 @@ export const CommandDock: React.FC<CommandDockProps> = ({
     () =>
       roleProfiles.find((p) => p.id === selectedRoleId) ||
       roleProfiles[0] || {
-        id: 'fallback',
-        role: 'Backend',
+        id: 'role-dev',
+        role: 'Dev',
+        shortLabel: 'Developer',
+        intro: 'Senior software developer focused on clean production code.',
+        skills: ['Feature Implementation'],
         provider: 'claude',
         model: 'sonnet',
         effort: 'medium',
-        persona: '',
       },
     [roleProfiles, selectedRoleId]
   );
@@ -180,7 +186,7 @@ export const CommandDock: React.FC<CommandDockProps> = ({
         provider: activeProfile.provider,
         model: activeProfile.model.trim() || undefined,
         effort: activeProfile.effort,
-        persona: activeProfile.persona.trim() || undefined,
+        persona: buildRolePersonaPrompt(activeProfile),
         role: activeProfile.role,
         name: '',
         cwd: cwd || defaultCwd,
