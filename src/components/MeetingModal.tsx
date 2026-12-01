@@ -36,6 +36,7 @@ import type {
 import type { RoleProfile } from '../config/roleProfiles';
 import { PROVIDER_COLORS } from '../scene/roomLayout';
 import { roomApi } from '../api/roomClient';
+import { AutoModeToggle, EditAccessToggle } from './EditAccessToggle';
 import { ModalDialog } from './ModalDialog';
 import { ChatMessageBody } from './ChatMessageBody';
 
@@ -553,6 +554,15 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
         .map((id) => agents.find((a) => a.id === id))
         .filter((a): a is AgentSession => Boolean(a))
     : [];
+
+  // Per-session permission switches apply to every managed specialist at the table
+  const managedSeated = seatedAgents.filter((a) => a.isManaged);
+  const setSeatedPermission = (kind: 'edits' | 'auto', next: boolean) => {
+    const call = kind === 'edits' ? roomApi.setAgentAllowEdits : roomApi.setAgentAutoMode;
+    void Promise.all(managedSeated.map((a) => call(a.id, next))).catch(() =>
+      onNotify('error', `Could not change ${kind === 'edits' ? 'edit permission' : 'auto mode'}`)
+    );
+  };
 
   const shortMeetingDir = meeting?.cwd
     ? meeting.cwd.replace(/^\/Users\/[^/]+/, '~')
@@ -1505,6 +1515,20 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
                   />
                   <div className="composer-bar">
                     <div className="composer-flags">
+                      {managedSeated.length > 0 && (
+                        <>
+                          <EditAccessToggle
+                            allowed={managedSeated.every((a) => a.allowEdits)}
+                            scope="everyone in this meeting"
+                            onChange={(next) => setSeatedPermission('edits', next)}
+                          />
+                          <AutoModeToggle
+                            allowed={managedSeated.every((a) => a.autoMode)}
+                            scope="everyone in this meeting"
+                            onChange={(next) => setSeatedPermission('auto', next)}
+                          />
+                        </>
+                      )}
                       <label className="checkbox-inline">
                         <input
                           type="checkbox"

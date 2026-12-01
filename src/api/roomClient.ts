@@ -261,6 +261,16 @@ export const roomApi = {
       method: 'POST',
       body: JSON.stringify(req),
     }),
+  setAgentAllowEdits: (id: string, allowEdits: boolean) =>
+    jsonFetch<{ ok: boolean; allowEdits: boolean }>(
+      `/api/agents/${encodeURIComponent(id)}/allow-edits`,
+      { method: 'POST', body: JSON.stringify({ allowEdits }) }
+    ),
+  setAgentAutoMode: (id: string, autoMode: boolean) =>
+    jsonFetch<{ ok: boolean; autoMode: boolean }>(
+      `/api/agents/${encodeURIComponent(id)}/auto-mode`,
+      { method: 'POST', body: JSON.stringify({ autoMode }) }
+    ),
   renameAgent: (id: string, name: string, role?: string) =>
     jsonFetch<{ ok: boolean }>(`/api/agents/${encodeURIComponent(id)}`, {
       method: 'PATCH',

@@ -5446,3 +5446,44 @@ dialog.modal-dialog::backdrop {
     border: 2px solid Highlight;
   }
 }
+
+/* Per-session edit permission switch */
+.edit-access-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: #a1a1aa;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.edit-access-toggle.is-on {
+  color: #86efac;
+  border-color: rgba(74, 222, 128, 0.4);
+  background: rgba(74, 222, 128, 0.08);
+}
+.edit-access-toggle:disabled { opacity: 0.5; cursor: not-allowed; }
+.edit-access-track {
+  position: relative;
+  width: 22px;
+  height: 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+}
+.edit-access-toggle.is-on .edit-access-track { background: #22c55e; }
+.edit-access-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s ease;
+}
+.edit-access-toggle.is-on .edit-access-thumb { transform: translateX(10px); }

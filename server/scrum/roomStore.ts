@@ -399,6 +399,14 @@ export class RoomStore {
     return result;
   }
 
+  setAgentAllowEdits(agentId: string, allow: boolean): boolean {
+    return this.pool.setAllowEdits(agentId, allow);
+  }
+
+  setAgentAutoMode(agentId: string, auto: boolean): boolean {
+    return this.pool.setAutoMode(agentId, auto);
+  }
+
   spawnManagedAgent(req: SpawnAgentRequest): AgentSession {
     const usedNames = new Set(this.getAgents().map((a) => a.name));
     const chosenName =

@@ -26,6 +26,10 @@ interface ManagedRecord {
   persona?: string;
   /** External CLI session/thread ID for multi-turn resume */
   cliSessionId?: string;
+  /** Per-session permission: run turns with edits auto-accepted */
+  allowEdits: boolean;
+  /** Per-session permission: auto mode (Claude auto / Codex --approve-for-me / Agy --mode auto) */
+  autoMode: boolean;
   turnCount: number;
   turnWaiters: Array<(res: DispatchResult) => void>;
 }
@@ -114,14 +118,18 @@ export class ManagedAgentPool {
       requestedEffort: req.effort,
       persona: req.persona?.trim() || undefined,
       cliSessionId: req.provider === 'claude' ? rawId : undefined,
+      allowEdits: Boolean(req.allowEdits || req.autoMode),
+      autoMode: Boolean(req.autoMode),
       turnCount: 0,
       turnWaiters: [],
     };
+    session.allowEdits = record.allowEdits;
+    session.autoMode = record.autoMode;
     this.records.set(id, record);
     const initialPrompt = req.persona?.trim()
       ? `[Role: ${session.role} — ${req.persona.trim()}]\n\n${req.prompt}`
       : req.prompt;
-    this.runTurn(record, initialPrompt);
+    this.runTurn(record, initialPrompt, record.allowEdits);
     this.onChange?.();
     return session;
   }
@@ -185,9 +193,12 @@ export class ManagedAgentPool {
       requestedEffort: req.effort,
       persona: req.persona?.trim() || undefined,
       cliSessionId: req.provider === 'claude' ? rawId : undefined,
+      allowEdits: false,
+      autoMode: false,
       turnCount: 0,
       turnWaiters: [],
     };
+    session.allowEdits = false;
     this.records.set(id, record);
     this.onChange?.();
     return session;
@@ -294,7 +305,7 @@ export class ManagedAgentPool {
       record.turnCount === 0 && record.persona
         ? `[Role: ${record.session.role} — ${record.persona}]\n\n${message}`
         : message;
-    this.runTurn(record, effectivePrompt, Boolean(opts?.allowEdits));
+    this.runTurn(record, effectivePrompt, opts?.allowEdits ?? record.allowEdits);
     this.onChange?.();
     return {
       ok: true,
@@ -347,6 +358,34 @@ export class ManagedAgentPool {
       opts?.signal?.addEventListener('abort', onAbort, { once: true });
       record.turnWaiters.push(done);
     });
+  }
+
+  /** Toggle whether this managed session may edit files on its next turns. */
+  setAllowEdits(agentId: string, allow: boolean): boolean {
+    const record = this.records.get(agentId);
+    if (!record) return false;
+    record.allowEdits = allow;
+    record.session.allowEdits = allow;
+    if (!allow) {
+      record.autoMode = false;
+      record.session.autoMode = false;
+    }
+    this.onChange?.();
+    return true;
+  }
+
+  /** Toggle auto mode, which also lets the session run commands (implies edits). */
+  setAutoMode(agentId: string, auto: boolean): boolean {
+    const record = this.records.get(agentId);
+    if (!record) return false;
+    record.autoMode = auto;
+    record.session.autoMode = auto;
+    if (auto) {
+      record.allowEdits = true;
+      record.session.allowEdits = true;
+    }
+    this.onChange?.();
+    return true;
   }
 
   stopAgent(agentId: string): boolean {
@@ -402,7 +441,11 @@ export class ManagedAgentPool {
         record.requestedEffort && claudeSupportsEffort
           ? ['--effort', record.requestedEffort]
           : [];
-      const permArgs = allowEdits ? ['--permission-mode', 'acceptEdits'] : [];
+      const permArgs = record.autoMode
+        ? ['--permission-mode', 'auto']
+        : allowEdits
+          ? ['--permission-mode', 'acceptEdits']
+          : [];
       if (isFollowUp && record.cliSessionId) {
         args = [
           '--resume',
@@ -437,6 +480,8 @@ export class ManagedAgentPool {
         ? ['-c', `model_reasoning_effort="${record.requestedEffort}"`]
         : [];
       const sandboxMode = allowEdits ? 'workspace-write' : 'read-only';
+      // Auto mode: Codex reviews/approves command requests itself instead of prompting
+      const autoArgs = record.autoMode ? ['--approve-for-me'] : [];
       if (isFollowUp && record.cliSessionId) {
         args = [
           'exec',
@@ -446,6 +491,7 @@ export class ManagedAgentPool {
           '--skip-git-repo-check',
           '-c',
           `sandbox_mode="${sandboxMode}"`,
+          ...autoArgs,
           ...modelArgs,
           ...effortArgs,
           prompt,
@@ -456,6 +502,7 @@ export class ManagedAgentPool {
           '--json',
           '--sandbox',
           sandboxMode,
+          ...autoArgs,
           '--skip-git-repo-check',
           '-C',
           cwd,
@@ -470,7 +517,11 @@ export class ManagedAgentPool {
         record.requestedModel,
         record.requestedEffort
       );
-      const modeArgs = allowEdits ? ['--mode', 'accept-edits'] : [];
+      const modeArgs = record.autoMode
+        ? ['--mode', 'auto']
+        : allowEdits
+          ? ['--mode', 'accept-edits']
+          : [];
       if (isFollowUp && record.cliSessionId) {
         args = [
           '--add-dir',

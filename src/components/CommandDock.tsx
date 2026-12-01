@@ -20,6 +20,7 @@ import {
 } from '../config/roleProfiles';
 import { PROVIDER_COLORS } from '../scene/roomLayout';
 import { roomApi } from '../api/roomClient';
+import { AutoModeToggle, EditAccessToggle } from './EditAccessToggle';
 
 interface CommandDockProps {
   roleProfiles: RoleProfile[];
@@ -177,6 +178,9 @@ export const CommandDock: React.FC<CommandDockProps> = ({
     }
   };
 
+  const [allowEdits, setAllowEdits] = useState(true);
+  const [autoMode, setAutoMode] = useState(false);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanPrompt = prompt.trim();
@@ -195,6 +199,8 @@ export const CommandDock: React.FC<CommandDockProps> = ({
         cwd: cwd || defaultCwd,
         prompt: cleanPrompt,
         launchMode: 'managed',
+        allowEdits: allowEdits || autoMode,
+        autoMode,
       });
       if (res.ok && res.agent) {
         setPrompt('');
@@ -302,6 +308,9 @@ export const CommandDock: React.FC<CommandDockProps> = ({
             <span className={`roles-health-dot ${cliHealthTone}`} aria-label={`${cliReadyCount} of 3 CLIs ready`} />
           )}
         </button>
+
+        <EditAccessToggle allowed={allowEdits || autoMode} onChange={(v) => { setAllowEdits(v); if (!v) setAutoMode(false); }} compact scope="the next session" />
+        <AutoModeToggle allowed={autoMode} onChange={(v) => { setAutoMode(v); if (v) setAllowEdits(true); }} scope="the next session" />
 
         {/* Folder Picker + Quick Add New Folder */}
         <div className="dock-folder-group">

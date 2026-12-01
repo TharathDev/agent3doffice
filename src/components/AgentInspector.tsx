@@ -23,6 +23,7 @@ import type { AgentSession, MeetingSession } from '../../shared/types';
 import { PROVIDER_COLORS, STATUS_COLORS } from '../scene/roomLayout';
 import { roomApi } from '../api/roomClient';
 import { ChatMessageBody } from './ChatMessageBody';
+import { AutoModeToggle, EditAccessToggle } from './EditAccessToggle';
 
 interface AgentInspectorProps {
   agent: AgentSession;
@@ -134,6 +135,24 @@ export const AgentInspector: React.FC<AgentInspectorProps> = ({
       window.setTimeout(() => setCopiedId(null), 1600);
     } catch {
       onNotify('warn', 'Could not copy message');
+    }
+  };
+
+  const handleToggleEdits = async (next: boolean) => {
+    try {
+      const res = await roomApi.setAgentAllowEdits(agent.id, next);
+      if (!res.ok) onNotify('warn', 'Could not change edit permission');
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Failed to change edit permission');
+    }
+  };
+
+  const handleToggleAuto = async (next: boolean) => {
+    try {
+      const res = await roomApi.setAgentAutoMode(agent.id, next);
+      if (!res.ok) onNotify('warn', 'Could not change auto mode');
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Failed to change auto mode');
     }
   };
 
@@ -504,6 +523,20 @@ export const AgentInspector: React.FC<AgentInspectorProps> = ({
           disabled={!agent.canReceiveMessages || isWorking}
         />
         <div className="agent-composer-foot">
+          {agent.isManaged && (
+            <EditAccessToggle
+              allowed={Boolean(agent.allowEdits)}
+              onChange={(v) => void handleToggleEdits(v)}
+              scope={agent.name}
+            />
+          )}
+          {agent.isManaged && (
+            <AutoModeToggle
+              allowed={Boolean(agent.autoMode)}
+              onChange={(v) => void handleToggleAuto(v)}
+              scope={agent.name}
+            />
+          )}
           <span className="agent-composer-hint">
             {isWorking
               ? 'Response will appear live here as soon as the turn finishes.'

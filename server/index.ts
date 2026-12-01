@@ -244,6 +244,8 @@ app.post('/api/agents/spawn', async (req, res) => {
     effort: body.effort,
     persona: body.persona,
     launchMode: 'managed',
+    allowEdits: Boolean(body.allowEdits),
+    autoMode: Boolean(body.autoMode),
   });
   res.status(201).json({ ok: true, agent });
 });
@@ -253,6 +255,18 @@ app.patch('/api/agents/:id', (req, res) => {
   const agentId = decodeURIComponent(req.params.id);
   const updated = store.renameAgent(agentId, body.name ?? '', body.role);
   res.json({ ok: true, agent: updated });
+});
+
+app.post('/api/agents/:id/allow-edits', (req, res) => {
+  const body = (req.body || {}) as { allowEdits?: boolean };
+  const ok = store.setAgentAllowEdits(decodeURIComponent(req.params.id), Boolean(body.allowEdits));
+  res.status(ok ? 200 : 404).json({ ok, allowEdits: Boolean(body.allowEdits) });
+});
+
+app.post('/api/agents/:id/auto-mode', (req, res) => {
+  const body = (req.body || {}) as { autoMode?: boolean };
+  const ok = store.setAgentAutoMode(decodeURIComponent(req.params.id), Boolean(body.autoMode));
+  res.status(ok ? 200 : 404).json({ ok, autoMode: Boolean(body.autoMode) });
 });
 
 app.post('/api/agents/:id/stop', (req, res) => {

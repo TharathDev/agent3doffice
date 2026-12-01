@@ -29,6 +29,10 @@ export interface AgentSession {
   id: string;
   rawId: string;
   provider: AgentProvider;
+  /** Managed sessions only: whether this session may edit files without approval */
+  allowEdits?: boolean;
+  /** Managed sessions: auto permission mode (also runs commands without prompts) */
+  autoMode?: boolean;
   name: string;
   originalName?: string;
   role: string;
@@ -246,6 +250,10 @@ export interface SpawnAgentRequest {
   effort?: ReasoningEffort;
   persona?: string;
   launchMode?: 'managed' | 'terminal';
+  /** Let this session edit files without approval prompts (default off) */
+  allowEdits?: boolean;
+  /** Auto permission mode (Claude auto / Codex --approve-for-me / Agy --mode auto): also runs commands */
+  autoMode?: boolean;
 }
 
 export interface ProviderModelOption {
