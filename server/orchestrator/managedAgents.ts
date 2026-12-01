@@ -5,6 +5,7 @@ import type {
   ActivityEntry,
   AgentSession,
   DispatchResult,
+  ReasoningEffort,
   SpawnAgentRequest,
 } from '../../shared/types.js';
 import { repoNameFromPath, truncate } from '../discovery/helpers.js';
@@ -16,8 +17,10 @@ interface ManagedRecord {
   session: AgentSession;
   proc: ChildProcess | null;
   lastOutput: string;
-  /** Requested CLI model override (e.g. sonnet, opus, gpt-5-codex) */
+  /** Requested CLI model override (e.g. sonnet, opus, gpt-5-codex, gemini-4-neon-high) */
   requestedModel?: string;
+  /** Requested CLI reasoning effort (low | medium | high) */
+  requestedEffort?: ReasoningEffort;
   /** External CLI session/thread ID for multi-turn resume */
   cliSessionId?: string;
   turnCount: number;
@@ -105,12 +108,16 @@ export class ManagedAgentPool {
       proc: null,
       lastOutput: '',
       requestedModel: req.model?.trim() || undefined,
+      requestedEffort: req.effort,
       cliSessionId: req.provider === 'claude' ? rawId : undefined,
       turnCount: 0,
       turnWaiters: [],
     };
     this.records.set(id, record);
-    this.runTurn(record, req.prompt);
+    const initialPrompt = req.persona?.trim()
+      ? `[Role: ${session.role} — ${req.persona.trim()}]\n\n${req.prompt}`
+      : req.prompt;
+    this.runTurn(record, initialPrompt);
     this.onChange?.();
     return session;
   }
@@ -124,6 +131,8 @@ export class ManagedAgentPool {
     name: string;
     role: string;
     cwd: string;
+    model?: string;
+    effort?: ReasoningEffort;
     isMeetingOnly?: boolean;
   }): AgentSession {
     const rawId = crypto.randomUUID();
@@ -143,11 +152,12 @@ export class ManagedAgentPool {
       cwd,
       repoName: repoNameFromPath(cwd),
       model:
-        req.provider === 'claude'
+        req.model?.trim() ||
+        (req.provider === 'claude'
           ? 'Claude Code CLI'
           : req.provider === 'codex'
             ? 'Codex CLI'
-            : 'Antigravity / Gemini',
+            : 'Antigravity / Gemini'),
       startedAt: now,
       updatedAt: now,
       currentTask: `Joined Meeting Room as ${req.role}`,
@@ -166,6 +176,8 @@ export class ManagedAgentPool {
       session,
       proc: null,
       lastOutput: '',
+      requestedModel: req.model?.trim() || undefined,
+      requestedEffort: req.effort,
       cliSessionId: req.provider === 'claude' ? rawId : undefined,
       turnCount: 0,
       turnWaiters: [],
@@ -329,8 +341,18 @@ export class ManagedAgentPool {
     if (provider === 'claude') {
       bin = getClaudeBin();
       const modelArgs = record.requestedModel ? ['--model', record.requestedModel] : [];
+      const effortArgs = record.requestedEffort ? ['--effort', record.requestedEffort] : [];
       if (isFollowUp && record.cliSessionId) {
-        args = ['--resume', record.cliSessionId, ...modelArgs, '-p', prompt, '--output-format', 'text'];
+        args = [
+          '--resume',
+          record.cliSessionId,
+          ...modelArgs,
+          ...effortArgs,
+          '-p',
+          prompt,
+          '--output-format',
+          'text',
+        ];
       } else {
         args = [
           '--session-id',
@@ -338,6 +360,7 @@ export class ManagedAgentPool {
           '--name',
           name,
           ...modelArgs,
+          ...effortArgs,
           '-p',
           prompt,
           '--output-format',
@@ -347,6 +370,9 @@ export class ManagedAgentPool {
     } else if (provider === 'codex') {
       bin = getCodexCliBin();
       const modelArgs = record.requestedModel ? ['-m', record.requestedModel] : [];
+      const effortArgs = record.requestedEffort
+        ? ['-c', `model_reasoning_effort="${record.requestedEffort}"`]
+        : [];
       if (isFollowUp && record.cliSessionId) {
         args = [
           'exec',
@@ -355,6 +381,7 @@ export class ManagedAgentPool {
           '--json',
           '--skip-git-repo-check',
           ...modelArgs,
+          ...effortArgs,
           prompt,
         ];
       } else {
@@ -367,24 +394,38 @@ export class ManagedAgentPool {
           '-C',
           cwd,
           ...modelArgs,
+          ...effortArgs,
           prompt,
         ];
       }
     } else {
       bin = getAgyBin();
+      const modelArgs = record.requestedModel ? ['--model', record.requestedModel] : [];
+      const effortArgs = record.requestedEffort ? ['--effort', record.requestedEffort] : [];
       if (isFollowUp && record.cliSessionId) {
         args = [
           '--add-dir',
           cwd,
           '--conversation',
           record.cliSessionId,
+          ...modelArgs,
+          ...effortArgs,
           '-p',
           prompt,
           '--output-format',
           'text',
         ];
       } else {
-        args = ['--add-dir', cwd, '-p', prompt, '--output-format', 'text'];
+        args = [
+          '--add-dir',
+          cwd,
+          ...modelArgs,
+          ...effortArgs,
+          '-p',
+          prompt,
+          '--output-format',
+          'text',
+        ];
       }
     }
 

@@ -476,6 +476,8 @@ export class RoomStore {
           name: chosenName,
           role: cleanRole,
           cwd: workdir,
+          model: spec.model,
+          effort: spec.effort,
           isMeetingOnly: true,
         });
         validParticipants.push(created.id);

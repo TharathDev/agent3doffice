@@ -35,6 +35,7 @@ import {
   type Vec3,
 } from './scene/roomLayout';
 import { loadRoomTheme, saveRoomTheme, type RoomThemeConfig } from './scene/roomTheme';
+import { loadRoleProfiles, saveRoleProfiles, type RoleProfile } from './config/roleProfiles';
 import type { CameraGoal } from './scene/CameraRig';
 import { AgentInspector } from './components/AgentInspector';
 import { BrandMark } from './components/BrandMark';
@@ -42,6 +43,7 @@ import { BridgeModal } from './components/BridgeModal';
 import { CommandDock } from './components/CommandDock';
 import { MeetingModal } from './components/MeetingModal';
 import { MeetingRecordsModal } from './components/MeetingRecordsModal';
+import { RoleProfilesModal } from './components/RoleProfilesModal';
 import { TaskBoardModal } from './components/TaskBoardModal';
 import { SpawnAgentModal } from './components/SpawnAgentModal';
 import { RoomCustomizer } from './components/RoomCustomizer';
@@ -87,9 +89,11 @@ export const App: React.FC = () => {
   const [recordsOpen, setRecordsOpen] = useState(false);
   const [taskBoardOpen, setTaskBoardOpen] = useState(false);
   const [spawnOpen, setSpawnOpen] = useState(false);
+  const [roleSetupOpen, setRoleSetupOpen] = useState(false);
   const [customizerOpen, setCustomizerOpen] = useState(false);
   const [chatExpanded, setChatExpanded] = useState(false);
   const [roomTheme, setRoomTheme] = useState<RoomThemeConfig>(() => loadRoomTheme());
+  const [roleProfiles, setRoleProfiles] = useState<RoleProfile[]>(() => loadRoleProfiles());
   const [doorOpenUntil, setDoorOpenUntil] = useState<number>(0);
   const [enteringAgentIds, setEnteringAgentIds] = useState<Set<string>>(() => new Set());
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -99,6 +103,11 @@ export const App: React.FC = () => {
   const handleRoomThemeChange = useCallback((next: RoomThemeConfig) => {
     setRoomTheme(next);
     saveRoomTheme(next);
+  }, []);
+
+  const handleRoleProfilesChange = useCallback((next: RoleProfile[]) => {
+    setRoleProfiles(next);
+    saveRoleProfiles(next);
   }, []);
 
   const notify = useCallback((level: Toast['level'], text: string) => {
@@ -634,19 +643,15 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* V2 Bottom-Center Command Dock: shown when launching a new agent (tucks away while chatting in focused drawer) */}
+      {/* V2 Bottom-Center Command Dock: Role-First launcher (tucks away while chatting in focused drawer) */}
       {!selectedAgent && (
         <CommandDock
-          selectedAgent={null}
+          roleProfiles={roleProfiles}
           hasRightDrawer={customizerOpen}
           defaultCwd={defaultCwd}
           recentWorkspaces={recentWorkspaces}
+          onOpenRoleSetup={() => setRoleSetupOpen(true)}
           onAgentSpawned={handleAgentSpawned}
-          onOpenAgentChat={(id) => {
-            setCustomizerOpen(false);
-            setSelectedAgentId(id);
-          }}
-          onClearSelection={() => setSelectedAgentId(null)}
           onNotify={notify}
         />
       )}
@@ -787,6 +792,14 @@ export const App: React.FC = () => {
         recentWorkspaces={recentWorkspaces}
         onClose={() => setSpawnOpen(false)}
         onAgentSpawned={handleAgentSpawned}
+        onNotify={notify}
+      />
+
+      <RoleProfilesModal
+        open={roleSetupOpen}
+        profiles={roleProfiles}
+        onChange={handleRoleProfilesChange}
+        onClose={() => setRoleSetupOpen(false)}
         onNotify={notify}
       />
 

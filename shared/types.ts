@@ -56,9 +56,13 @@ export interface AgentSession {
   recentActivity: ActivityEntry[];
 }
 
+export type ReasoningEffort = 'low' | 'medium' | 'high';
+
 export interface MeetingRoleSpec {
   role: string;
   provider: AgentProvider;
+  model?: string;
+  effort?: ReasoningEffort;
   name?: string;
 }
 
@@ -183,6 +187,8 @@ export interface SpawnAgentRequest {
   cwd: string;
   prompt: string;
   model?: string;
+  effort?: ReasoningEffort;
+  persona?: string;
   launchMode?: 'managed' | 'terminal';
 }
 

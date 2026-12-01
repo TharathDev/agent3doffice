@@ -213,6 +213,8 @@ app.post('/api/agents/spawn', async (req, res) => {
     cwd: body.cwd || process.cwd(),
     prompt: body.prompt.trim(),
     model: body.model,
+    effort: body.effort,
+    persona: body.persona,
     launchMode: 'managed',
   });
   res.status(201).json({ ok: true, agent });
