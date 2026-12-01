@@ -3,7 +3,6 @@ import {
   Users,
   Plus,
   RefreshCw,
-  KanbanSquare,
   FileText,
   Search,
   PanelLeftClose,
@@ -362,6 +361,35 @@ export const App: React.FC = () => {
     });
   }, []);
 
+  // Clicking the 3D wall Task Board zooms the camera onto it, then opens the board
+  const taskZoomTimer = useRef<number | null>(null);
+  const openTaskBoardWithZoom = useCallback(() => {
+    if (taskZoomTimer.current) window.clearTimeout(taskZoomTimer.current);
+    setSelectedAgentId(null);
+    setCustomizerOpen(false);
+    camSeq.current += 1;
+    setCameraGoal({ target: [4.1, 2.05, -9.6], distance: 9.5, seq: camSeq.current });
+    taskZoomTimer.current = window.setTimeout(() => {
+      setTaskBoardOpen(true);
+      taskZoomTimer.current = null;
+    }, 650);
+  }, []);
+
+  const closeTaskBoard = useCallback(() => {
+    setTaskBoardOpen(false);
+    camSeq.current += 1;
+    const cfg = CAMERA_PRESETS.overview;
+    setActivePreset('overview');
+    setCameraGoal({ target: cfg.target, distance: cfg.distance, seq: camSeq.current });
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (taskZoomTimer.current) window.clearTimeout(taskZoomTimer.current);
+    },
+    []
+  );
+
   const focusAgentPosition = useCallback(
     (pos?: Vec3, opts?: { offsetForDrawer?: boolean }) => {
       if (!pos) return;
@@ -566,6 +594,9 @@ export const App: React.FC = () => {
         onOpenMeeting={() => {
           setMeetingModalOpen(true);
         }}
+        taskCount={snapshot.tasks.length}
+        reviewCount={snapshot.tasks.filter((t) => t.status === 'review').length}
+        onOpenTasks={openTaskBoardWithZoom}
       />
 
       {/* Minimal Top Bar */}
@@ -636,15 +667,6 @@ export const App: React.FC = () => {
           >
             <FileText size={14} />
             Notes{snapshot.meetingHistory.length > 0 ? ` (${snapshot.meetingHistory.length})` : ''}
-          </button>
-
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => setTaskBoardOpen(true)}
-          >
-            <KanbanSquare size={14} />
-            Tasks{snapshot.tasks.length > 0 ? ` (${snapshot.tasks.length})` : ''}
           </button>
 
           <button
@@ -1267,7 +1289,7 @@ export const App: React.FC = () => {
               setTaskBoardOpen(false);
               handleSelectAgent(agentId);
             }}
-            onClose={() => setTaskBoardOpen(false)}
+            onClose={closeTaskBoard}
             onNotify={notify}
           />
         )}

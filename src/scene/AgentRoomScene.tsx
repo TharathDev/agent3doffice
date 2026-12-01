@@ -23,6 +23,9 @@ interface AgentRoomSceneProps {
   onDoorActivity?: (durationMs?: number) => void;
   onSelectAgent: (agentId: string | null, pos?: Vec3) => void;
   onOpenMeeting: () => void;
+  taskCount?: number;
+  reviewCount?: number;
+  onOpenTasks?: () => void;
 }
 
 interface DepartingEntry {
@@ -43,6 +46,9 @@ export const AgentRoomScene: React.FC<AgentRoomSceneProps> = ({
   onDoorActivity,
   onSelectAgent,
   onOpenMeeting,
+  taskCount = 0,
+  reviewCount = 0,
+  onOpenTasks,
 }) => {
   const { desks, meetingSeats, placements } = useMemo(
     () => computeAgentPlacements(agents),
@@ -179,7 +185,14 @@ export const AgentRoomScene: React.FC<AgentRoomSceneProps> = ({
           shadow-bias={-0.0004}
         />
 
-        <StudioEnvironment meeting={meeting} theme={theme} doorOpenUntil={doorOpenUntil} />
+        <StudioEnvironment
+          meeting={meeting}
+          theme={theme}
+          doorOpenUntil={doorOpenUntil}
+          taskCount={taskCount}
+          reviewCount={reviewCount}
+          onOpenTasks={onOpenTasks}
+        />
 
         {/* Warm Wooden Desks & Rolling Office Chairs */}
         {desks.map((slot) => {

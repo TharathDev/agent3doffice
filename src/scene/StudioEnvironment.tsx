@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Text } from '@react-three/drei';
 import * as THREE from 'three';
@@ -212,7 +212,37 @@ function HangingIvyShelf({
   );
 }
 
-function SprintPinboard({ position }: { position: [number, number, number] }) {
+function SprintPinboard({
+  position,
+  onClickBoard,
+}: {
+  position: [number, number, number];
+  onClickBoard?: () => void;
+}) {
+  const [hovered, setHovered] = useState(false);
+  const groupRef = useRef<THREE.Group>(null);
+  const frameMatRef = useRef<THREE.MeshStandardMaterial>(null);
+
+  useEffect(() => {
+    return () => {
+      document.body.style.cursor = 'auto';
+    };
+  }, []);
+
+  useFrame(({ clock }, rawDelta) => {
+    if (!groupRef.current) return;
+    const delta = Math.min(rawDelta, 0.05);
+    if (frameMatRef.current) {
+      // Soft blink while hovered so the board reads as clickable.
+      frameMatRef.current.emissiveIntensity = hovered
+        ? 0.2 + 0.4 * (0.5 + 0.5 * Math.sin(clock.elapsedTime * 9))
+        : 0;
+    }
+    const targetScale = hovered ? 1.045 : 1;
+    const next = THREE.MathUtils.lerp(groupRef.current.scale.x, targetScale, Math.min(1, delta * 12));
+    groupRef.current.scale.set(next, next, 1);
+  });
+
   const notes: Array<{ x: number; y: number; color: string }> = [
     { x: -0.95, y: 0.25, color: '#fde047' },
     { x: -0.5, y: 0.28, color: '#fdba74' },
@@ -225,16 +255,41 @@ function SprintPinboard({ position }: { position: [number, number, number] }) {
     { x: 0.78, y: -0.22, color: '#86efac' },
   ];
   return (
-    <group position={position}>
+    <group
+      ref={groupRef}
+      position={position}
+      onPointerOver={(e) => {
+        e.stopPropagation();
+        setHovered(true);
+        document.body.style.cursor = 'pointer';
+      }}
+      onPointerOut={() => {
+        setHovered(false);
+        document.body.style.cursor = 'auto';
+      }}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClickBoard?.();
+      }}
+    >
       {/* Wood frame */}
       <mesh castShadow>
         <boxGeometry args={[2.7, 1.35, 0.08]} />
-        <meshStandardMaterial color="#8c623d" roughness={0.68} />
+        <meshStandardMaterial
+          ref={frameMatRef}
+          color={hovered ? '#a87447' : '#8c623d'}
+          emissive="#d97757"
+          emissiveIntensity={0}
+          roughness={0.65}
+        />
       </mesh>
       {/* Cork board */}
       <mesh position={[0, 0, 0.045]}>
         <planeGeometry args={[2.48, 1.14]} />
-        <meshStandardMaterial color="#c9a57b" roughness={0.92} />
+        <meshStandardMaterial
+          color={hovered ? '#d4b084' : '#c9a57b'}
+          roughness={0.9}
+        />
       </mesh>
       {/* Colorful sprint sticky notes */}
       {notes.map((n, i) => (
@@ -590,7 +645,10 @@ export const StudioEnvironment: React.FC<{
   meeting: MeetingSession | null;
   theme: RoomThemeConfig;
   doorOpenUntil?: number;
-}> = ({ meeting, theme, doorOpenUntil = 0 }) => {
+  taskCount?: number;
+  reviewCount?: number;
+  onOpenTasks?: () => void;
+}> = ({ meeting, theme, doorOpenUntil = 0, onOpenTasks }) => {
   const floorW = 25.8;
   const floorD = 21.8;
   const floorCenterX = 1.8;
@@ -936,8 +994,11 @@ export const StudioEnvironment: React.FC<{
         </Text>
       </group>
 
-      {/* Open Office Back Wall Decor: Sprint Sticky-Note Pinboard + Bookshelf Credenza + Water Cooler */}
-      <SprintPinboard position={[4.1, 2.05, -9.6]} />
+      {/* Open Office Back Wall Decor: Clickable Sprint Sticky-Note Pinboard + Bookshelf Credenza + Water Cooler */}
+      <SprintPinboard
+        position={[4.1, 2.05, -9.6]}
+        onClickBoard={onOpenTasks}
+      />
       <BookshelfCredenza position={[4.1, 0, -9.15]} />
       <WaterCooler position={[6.55, 0, -9.05]} />
 

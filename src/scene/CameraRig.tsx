@@ -17,7 +17,7 @@ interface CameraRigProps {
   zoomStepSignal: { delta: number; seq: number } | null;
 }
 
-const MIN_DISTANCE = 13;
+const MIN_DISTANCE = 9.5;
 const MAX_DISTANCE = 44;
 const MAX_SPIN_RAD = 0.72; // ~±41° smooth left/right cutaway range
 
@@ -64,10 +64,14 @@ export const CameraRig: React.FC<CameraRigProps> = ({
     controlsRef.current.update();
   }, [camera, spinPercent]);
 
-  // Preset / focus-agent transitions
+  // Preset / focus-agent / wall-board transitions
   useEffect(() => {
     if (!goal) return;
-    desiredTarget.current = new THREE.Vector3(goal.target[0], 0.4, goal.target[2]);
+    desiredTarget.current = new THREE.Vector3(
+      goal.target[0],
+      THREE.MathUtils.clamp(goal.target[1] ?? 0.4, 0.4, 2.4),
+      goal.target[2]
+    );
     desiredDistance.current = THREE.MathUtils.clamp(goal.distance, MIN_DISTANCE, MAX_DISTANCE);
   }, [goal]);
 
@@ -102,10 +106,10 @@ export const CameraRig: React.FC<CameraRigProps> = ({
       }
     }
 
-    // Hard-clamp Figma-style floor pan bounds (never tilts or drifts off-screen)
-    controls.target.y = 0.4;
+    // Clamp Figma-style pan bounds while preserving wall-board focus elevation when zoomed in
+    controls.target.y = THREE.MathUtils.clamp(controls.target.y, 0.4, 2.4);
     controls.target.x = THREE.MathUtils.clamp(controls.target.x, -11.0, 14.5);
-    controls.target.z = THREE.MathUtils.clamp(controls.target.z, -9.5, 11.5);
+    controls.target.z = THREE.MathUtils.clamp(controls.target.z, -9.6, 11.5);
 
     // 2. Compute current distance and smoothly apply zoom/spin updates
     const offset = camera.position.clone().sub(controls.target);

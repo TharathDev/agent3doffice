@@ -5388,6 +5388,44 @@ dialog.modal-dialog::backdrop {
   color: #6ee7a0;
 }
 
+.pinboard-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(17, 17, 18, 0.88);
+  color: #f4f4f5;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.pinboard-tag.is-hovered,
+.pinboard-tag:hover {
+  background: rgba(217, 119, 87, 0.92);
+  border-color: rgba(217, 119, 87, 1);
+  color: #111112;
+}
+
+.pinboard-badge {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.16);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pinboard-badge.is-review {
+  background: #fbbf24;
+  color: #111112;
+}
+
 @media (max-width: 1000px) {
   .command-dock {
     width: calc(100vw - 148px);
