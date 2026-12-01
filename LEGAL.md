@@ -26,7 +26,7 @@ server that receives your tasks, prompts, files, agent conversations or meeting 
 
 ### 3. What is stored, and where
 - **On your PC (bridge data folder):** room state, tasks, custom names/roles, meeting history and
-  meeting notes (`data/` by default, or `AGENT_ROOMS_DATA_DIR`).
+  meeting notes (`~/.agent3doffice/` when started with `npx agent3doffice`, `data/` when run from source, or `AGENT_ROOMS_DATA_DIR`).
 - **In your browser (local storage):** UI preferences, saved workspace folders, the bridge pairing
   token, and your acceptance of these terms.
 

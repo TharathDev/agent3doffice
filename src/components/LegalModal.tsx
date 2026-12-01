@@ -49,7 +49,7 @@ const PrivacyPolicy: React.FC = () => (
     <ul>
       <li>
         <strong>On your PC (bridge data folder):</strong> room state, tasks, custom names/roles, meeting
-        history and meeting notes (<code>data/</code> by default).
+        history and meeting notes (<code>~/.agent3doffice/</code> via <code>npx agent3doffice</code>, or <code>data/</code> when run from source).
       </li>
       <li>
         <strong>In your browser (local storage):</strong> UI preferences, saved workspace folders, the

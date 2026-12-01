@@ -4239,7 +4239,7 @@ dialog.modal-dialog::backdrop {
   bottom: 14px;
   transform: translateX(-50%);
   z-index: 20;
-  width: min(740px, calc(100vw - 410px));
+  width: min(860px, calc(100vw - 410px));
   min-width: 360px;
   background: var(--surface-panel);
   border: 1px solid var(--border-input);
@@ -4254,7 +4254,7 @@ dialog.modal-dialog::backdrop {
 
 .command-dock.has-right-drawer {
   left: calc(50% - 125px);
-  width: min(620px, calc(100vw - 660px));
+  width: min(700px, calc(100vw - 660px));
 }
 
 .command-dock-bar {
@@ -5557,3 +5557,11 @@ dialog.modal-dialog::backdrop {
 }
 .legal-actions { display: flex; justify-content: flex-end; margin-top: 16px; }
 .legal-link-btn { font-size: 11px; }
+
+/* Keep the dock row compact now that it hosts the Edits / Auto switches */
+.command-dock-bar .edit-access-toggle {
+  height: 26px;
+  padding: 0 7px;
+  gap: 4px;
+  flex-shrink: 0;
+}

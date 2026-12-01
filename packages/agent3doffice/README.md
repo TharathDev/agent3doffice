@@ -12,11 +12,56 @@ npx agent3doffice
 
 ---
 
+## The Website — [agent3doffice.space](https://agent3doffice.space)
+
+The production site is the **hosted 3D studio**: a static web app (served from Vercel) that you pair with a small **Local Bridge** running on your own computer. The site itself has no backend and no database — it is only the interface.
+
+```
+ Browser (agent3doffice.space)  ──►  Local Bridge (127.0.0.1:4310)  ──►  Claude Code · Codex · Antigravity
+        static UI only                    runs on YOUR PC                    CLIs already on your PC
+```
+
+**How to use it**
+
+1. Run `npx agent3doffice` — it starts the bridge, creates a one-time pairing token, and opens the site already paired. (The token travels in the URL `#hash`, so it is never sent to any server.)
+2. Your live agents appear in the 3D office, or click **New Session** / use the command dock to launch one.
+3. Click the **Local Bridge** status pill (top left) any time to re-pair or change the connection.
+
+**What you can do on the site (v2.0)**
+
+| Feature | What it does |
+| :--- | :--- |
+| **Live 3D office** | Every active Claude / Codex / Gemini session at its own desk; waiting agents wave from the **Attention Corner**; idle ones relax in the **Rest Lounge** (`< 4h`). |
+| **Command dock** | Pick a role, engine, model and effort, choose the repo folder, and launch a managed agent in one line. |
+| **Per-session Edits & Auto switches** | Allow an agent to edit files (**Edits**) or also run commands such as type-checks and tests (**Auto**), per session and changeable any time. Maps to each CLI's own permission mode. |
+| **Meeting Room** | Gather role-based specialists for structured debate rounds, `@mention` routing, per-agent mute, live streaming output and saved Markdown conclusions. |
+| **Task board** | Backlog → assign role/agent → **Do It** → auto-Review → Revise → Approve to Done, with action items created straight from meetings. |
+| **Room Style** | Color palettes, lighting, wall sconces and framed pixel-art memes and portraits, live. |
+| **Alerts** | Optional studio chimes and desktop notifications when an agent is waiting or a schedule finishes. |
+| **Terms & Privacy** | Built-in policy (top bar) — opens on first launch. |
+
+![Agent 3D Office — production site, live 3D office with command dock](https://raw.githubusercontent.com/TharathDev/agent3doffice/main/assets/preview-office.png?v=3)
+
+**Requirements:** Node.js `>= 22.5.0`, and **Chrome, Edge, Arc or Brave** for the direct `https://` → `http://127.0.0.1` connection. For Safari or another device, expose the bridge through a private Tailscale Serve or Cloudflare Tunnel URL in the Local Bridge modal. You also need at least one agent CLI installed (Claude Code, Codex or Antigravity).
+
+**Private by design.** The site collects nothing — no accounts, analytics or telemetry. Your sessions, prompts, files and meeting notes stay on your machine (`~/.agent3doffice/` and your browser's local storage). The one thing to be aware of: the AI CLI you choose sends your prompts to its own provider, as it always does. Read the full policy in-app or in [LEGAL.md](https://github.com/TharathDev/agent3doffice/blob/main/LEGAL.md).
+
+![Terms of Use & Privacy dialog](https://raw.githubusercontent.com/TharathDev/agent3doffice/main/assets/preview-privacy.png)
+
+**Troubleshooting**
+
+- *"Connect Local Bridge" / offline pill* — start the bridge with `npx agent3doffice`, then click the pill.
+- *"Pairing Token Required"* — reopen the URL the CLI printed (it includes the token), or paste the token in the Local Bridge modal.
+- *Agent says it can't edit or run a command* — turn on **Edits** (and **Auto** for commands) for that session. Switches apply to sessions launched from the app; external sessions keep their own permissions.
+- *Nothing shows up* — make sure an agent CLI is installed; use **Roles** in the dock to run the CLI health check.
+
+---
+
+
 ### Live 3D Isometric AI Office
 
 See every active **Claude Code**, **Codex**, and **Gemini / Antigravity** session across VS Code, Terminal CLI, Codex App, and Antigravity IDE working at their own desks, waving in the **Attention Corner (`??!!!`)** when they need your input, or relaxing in the **Rest Lounge** when idle. Customize room palettes, lighting & wall sconces, and framed pixel-art memes & famous portraits live via **Room Style**.
 
-![Agent 3D Office Preview](https://raw.githubusercontent.com/TharathDev/agent3doffice/main/assets/preview-office.png?v=2)
 
 ---
 
