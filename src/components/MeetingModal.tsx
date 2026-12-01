@@ -30,6 +30,10 @@ import { roomApi } from '../api/roomClient';
 import { ModalDialog } from './ModalDialog';
 import { ChatMessageBody } from './ChatMessageBody';
 
+function stripRoundPrefix(text: string): string {
+  return text.replace(/^\s*\[Round(?:table)?\s*#\d+(?:\s+Dry-Run)?\]\s*/i, '');
+}
+
 function initialsFor(name: string): string {
   const parts = name.trim().split(/\s+/);
   if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
@@ -745,7 +749,7 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
                           </div>
                           <div className="claw-msg-bubble">
                             <ChatMessageBody
-                              text={msg.content}
+                              text={stripRoundPrefix(msg.content)}
                               mentionNames={knownNames}
                               onClickMention={insertMention}
                             />

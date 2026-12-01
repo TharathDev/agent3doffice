@@ -24,6 +24,10 @@ interface MeetingRecordsModalProps {
   onClose: () => void;
 }
 
+function stripRoundPrefix(text: string): string {
+  return text.replace(/^\s*\[Round(?:table)?\s*#\d+(?:\s+Dry-Run)?\]\s*/i, '');
+}
+
 function initialsFor(name: string): string {
   const parts = name.trim().split(/[\s_-]+/).filter(Boolean);
   if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
@@ -288,7 +292,10 @@ export const MeetingRecordsModal: React.FC<MeetingRecordsModalProps> = ({
                             </time>
                           </div>
                           <div className="claw-msg-bubble">
-                            <ChatMessageBody text={msg.content} mentionNames={knownMentionNames} />
+                            <ChatMessageBody
+                              text={stripRoundPrefix(msg.content)}
+                              mentionNames={knownMentionNames}
+                            />
                           </div>
                         </div>
                       </article>

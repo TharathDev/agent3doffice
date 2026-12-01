@@ -682,11 +682,15 @@ export const App: React.FC = () => {
                       const lastMsg = [...(m.messages || [])]
                         .reverse()
                         .find((msg) => msg.senderId !== 'system');
-                      const snippet =
+                      const rawSnippet =
                         lastMsg?.content ||
                         m.conclusion ||
                         m.agenda ||
                         `${m.messages?.length || 0} messages saved`;
+                      const snippet = rawSnippet.replace(
+                        /^\s*\[Round(?:table)?\s*#\d+(?:\s+Dry-Run)?\]\s*/i,
+                        ''
+                      );
                       const stampIso = m.endedAt || m.startedAt;
                       const timeLabel = stampIso
                         ? new Date(stampIso).toLocaleTimeString([], {

@@ -998,7 +998,7 @@ export class RoomStore {
           senderName: agent.name,
           provider: agent.provider,
           role: assignedRole,
-          content: `[Round #${startRoundNumber} Dry-Run] @${agent.name} (${assignedRole}) would read the shared thread, propose ideas or @mention teammates to correct points, or reply [PASS].`,
+          content: `@${agent.name} (${assignedRole}) would read the shared thread, propose ideas or @mention teammates to correct points, or reply [PASS].`,
           kind: 'proposal',
           round: startRoundNumber,
           deliveryStatus: 'dry_run',
