@@ -1,4 +1,5 @@
 import type {
+  AgentProvider,
   AgentSession,
   DispatchRequest,
   DispatchResult,
@@ -393,6 +394,12 @@ export const roomApi = {
     title: string;
     description?: string;
     assigneeId?: string;
+    assigneeRole?: string;
+    provider?: AgentProvider;
+    assigneeModel?: string;
+    assigneeEffort?: 'low' | 'medium' | 'high';
+    assigneePersona?: string;
+    cwd?: string;
     priority?: 'low' | 'medium' | 'high';
     status?: TaskStatus;
   }) =>
@@ -402,12 +409,51 @@ export const roomApi = {
     }),
   updateTask: (
     id: string,
-    patch: Partial<Pick<SprintTask, 'title' | 'description' | 'status' | 'priority' | 'assigneeId'>>
+    patch: Partial<
+      Pick<
+        SprintTask,
+        | 'title'
+        | 'description'
+        | 'status'
+        | 'priority'
+        | 'assigneeId'
+        | 'assigneeRole'
+        | 'provider'
+        | 'assigneeModel'
+        | 'assigneeEffort'
+        | 'assigneePersona'
+        | 'cwd'
+      >
+    >
   ) =>
     jsonFetch<{ ok: boolean; task: SprintTask }>(`/api/tasks/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify(patch),
     }),
+  runTask: (id: string, payload?: { allowEdits?: boolean; dryRun?: boolean; cwd?: string }) =>
+    jsonFetch<{ ok: boolean; task: SprintTask; agentId?: string; detail: string }>(
+      `/api/tasks/${encodeURIComponent(id)}/run`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload || {}),
+      }
+    ),
+  reviseTask: (
+    id: string,
+    payload: { feedback: string; allowEdits?: boolean; dryRun?: boolean }
+  ) =>
+    jsonFetch<{ ok: boolean; task: SprintTask; agentId?: string; detail: string }>(
+      `/api/tasks/${encodeURIComponent(id)}/revise`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+  approveTask: (id: string) =>
+    jsonFetch<{ ok: boolean; task: SprintTask }>(
+      `/api/tasks/${encodeURIComponent(id)}/approve`,
+      { method: 'POST' }
+    ),
   deleteTask: (id: string) =>
     jsonFetch<{ ok: boolean }>(`/api/tasks/${encodeURIComponent(id)}`, {
       method: 'DELETE',

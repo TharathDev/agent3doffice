@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
+  AgentProvider,
   AgentSession,
   DiscoveryHealth,
   DispatchRequest,
@@ -12,6 +13,7 @@ import type {
   MeetingPlannedAction,
   MeetingRoleSpec,
   MeetingSession,
+  ReasoningEffort,
   RoomSnapshot,
   SpawnAgentRequest,
   SprintTask,
@@ -233,7 +235,9 @@ export class RoomStore {
             ...this.meetingHistory.filter((m) => m.id !== archived.id),
           ].slice(0, 30);
         }
-        this.tasks = Array.isArray(parsed.tasks) ? parsed.tasks : [];
+        this.tasks = Array.isArray(parsed.tasks)
+          ? parsed.tasks.map((t) => ({ ...t, running: false }))
+          : [];
         this.customRoles = parsed.customRoles ?? {};
         this.customNames = parsed.customNames ?? {};
         this.dismissedAgents = parsed.dismissedAgents ?? {};
@@ -2313,19 +2317,32 @@ export class RoomStore {
     title: string;
     description?: string;
     assigneeId?: string;
+    assigneeRole?: string;
+    provider?: AgentProvider;
+    assigneeModel?: string;
+    assigneeEffort?: ReasoningEffort;
+    assigneePersona?: string;
+    cwd?: string;
     priority?: 'low' | 'medium' | 'high';
     status?: TaskStatus;
   }): SprintTask {
     const now = new Date().toISOString();
     const assignee = input.assigneeId ? this.getAgent(input.assigneeId) : undefined;
+    const roleLabel = input.assigneeRole?.trim() || undefined;
     const task: SprintTask = {
       id: crypto.randomUUID(),
       title: input.title.trim(),
       description: (input.description || '').trim(),
       status: input.status || 'backlog',
       assigneeId: assignee?.id,
-      assigneeName: assignee?.name,
-      provider: assignee?.provider,
+      assigneeName: assignee?.name || (roleLabel ? `${roleLabel} (Role)` : undefined),
+      provider: assignee?.provider || input.provider,
+      assigneeRole: assignee ? assignee.role : roleLabel,
+      assigneeModel: input.assigneeModel?.trim() || undefined,
+      assigneeEffort: input.assigneeEffort,
+      assigneePersona: input.assigneePersona?.trim() || undefined,
+      cwd: input.cwd?.trim() || undefined,
+      running: false,
       priority: input.priority || 'medium',
       createdAt: now,
       updatedAt: now,
@@ -2338,7 +2355,22 @@ export class RoomStore {
 
   updateTask(
     taskId: string,
-    patch: Partial<Pick<SprintTask, 'title' | 'description' | 'status' | 'priority' | 'assigneeId'>>
+    patch: Partial<
+      Pick<
+        SprintTask,
+        | 'title'
+        | 'description'
+        | 'status'
+        | 'priority'
+        | 'assigneeId'
+        | 'assigneeRole'
+        | 'provider'
+        | 'assigneeModel'
+        | 'assigneeEffort'
+        | 'assigneePersona'
+        | 'cwd'
+      >
+    >
   ): SprintTask | null {
     const idx = this.tasks.findIndex((t) => t.id === taskId);
     if (idx === -1) return null;
@@ -2350,18 +2382,258 @@ export class RoomStore {
           : undefined
         : undefined;
 
+    const nextRole =
+      patch.assigneeRole !== undefined
+        ? patch.assigneeRole.trim() || undefined
+        : assignee
+          ? assignee.role
+          : patch.assigneeId === ''
+            ? undefined
+            : existing.assigneeRole;
+
+    const nextAssigneeId =
+      patch.assigneeId !== undefined
+        ? assignee?.id
+        : patch.assigneeRole !== undefined && patch.assigneeRole.trim()
+          ? undefined
+          : existing.assigneeId;
+
+    const nextAssigneeName =
+      patch.assigneeId !== undefined
+        ? assignee?.name || (nextRole ? `${nextRole} (Role)` : undefined)
+        : patch.assigneeRole !== undefined
+          ? nextRole
+            ? `${nextRole} (Role)`
+            : undefined
+          : existing.assigneeName;
+
+    const nextProvider =
+      patch.assigneeId !== undefined
+        ? assignee?.provider || patch.provider
+        : patch.provider !== undefined
+          ? patch.provider
+          : existing.provider;
+
     const updated: SprintTask = {
       ...existing,
       ...patch,
-      assigneeId: patch.assigneeId !== undefined ? assignee?.id : existing.assigneeId,
-      assigneeName: patch.assigneeId !== undefined ? assignee?.name : existing.assigneeName,
-      provider: patch.assigneeId !== undefined ? assignee?.provider : existing.provider,
+      assigneeId: nextAssigneeId,
+      assigneeName: nextAssigneeName,
+      provider: nextProvider,
+      assigneeRole: nextRole,
+      assigneeModel:
+        patch.assigneeModel !== undefined
+          ? patch.assigneeModel.trim() || undefined
+          : existing.assigneeModel,
+      assigneeEffort:
+        patch.assigneeEffort !== undefined ? patch.assigneeEffort : existing.assigneeEffort,
+      assigneePersona:
+        patch.assigneePersona !== undefined
+          ? patch.assigneePersona.trim() || undefined
+          : existing.assigneePersona,
       updatedAt: new Date().toISOString(),
     };
     this.tasks[idx] = updated;
     this.saveState();
     this.emitSnapshot();
     return updated;
+  }
+
+  /**
+   * Pick up a Backlog (or Review) task, spawn a fresh specialist if assigned to a Role
+   * (or use the assigned office agent), move the card to `in_progress`, execute it,
+   * and automatically move it to `review` once the agent completes!
+   */
+  async runTask(
+    taskId: string,
+    opts?: { allowEdits?: boolean; dryRun?: boolean; cwd?: string }
+  ): Promise<{ ok: boolean; task: SprintTask; agentId?: string; detail: string }> {
+    const idx = this.tasks.findIndex((t) => t.id === taskId);
+    if (idx === -1) {
+      throw new Error('Task not found');
+    }
+    const task = this.tasks[idx];
+    if (task.running) {
+      return { ok: true, task, agentId: task.assigneeId, detail: 'Task is already running.' };
+    }
+    if (!task.assigneeId && !task.assigneeRole) {
+      throw new Error('Assign a role or an agent to this task before clicking Do It.');
+    }
+
+    const workdir =
+      opts?.cwd && fs.existsSync(opts.cwd)
+        ? opts.cwd
+        : task.cwd && fs.existsSync(task.cwd)
+          ? task.cwd
+          : process.cwd();
+    const allowEdits = opts?.allowEdits !== false;
+    const dryRun = Boolean(opts?.dryRun);
+
+    // Resolve existing agent OR spawn a fresh dedicated specialist for the assigned Role
+    let agent = task.assigneeId ? this.getAgent(task.assigneeId) : undefined;
+    if (!agent) {
+      const provider: AgentProvider = task.provider || 'claude';
+      const roleLabel = task.assigneeRole || 'Specialist';
+      const usedNames = new Set<string>(this.getAgents().map((a) => a.name));
+      const chosenName = pickPresetName(`task:${provider}:${roleLabel}:${task.id}`, usedNames);
+      agent = this.pool.createStandbyAgent({
+        provider,
+        name: chosenName,
+        role: roleLabel,
+        cwd: workdir,
+        model: task.assigneeModel,
+        effort: task.assigneeEffort,
+        persona: task.assigneePersona,
+        isMeetingOnly: false,
+      });
+    }
+
+    const now = new Date().toISOString();
+    task.assigneeId = agent.id;
+    task.assigneeName = agent.name;
+    task.provider = agent.provider;
+    task.assigneeRole = task.assigneeRole || agent.role;
+    task.cwd = workdir;
+    task.status = 'in_progress';
+    task.running = true;
+    task.runError = undefined;
+    task.updatedAt = now;
+
+    // Move managed agent from Rest Lounge to a free working desk chair while executing
+    this.postExecutionRestIds.delete(agent.id);
+    this.scheduledDeskAgentIds.add(agent.id);
+    this.saveState();
+    this.emitSnapshot();
+
+    const revisionSection =
+      task.revisionNotes && task.revisionNotes.length > 0
+        ? [
+            '',
+            'GM Revision Feedback (address every point below):',
+            ...task.revisionNotes.map((note, i) => `${i + 1}. ${note}`),
+          ]
+        : [];
+
+    const prompt = [
+      `[Sprint Task${task.revisionCount ? ` — Revision #${task.revisionCount}` : ''}]`,
+      `Title: ${task.title}`,
+      task.description ? `Details: ${task.description}` : '',
+      `Working Directory: ${workdir} (repo: ${repoNameFromPath(workdir)})`,
+      `Assigned Role: ${task.assigneeRole || agent.role}`,
+      `Mode: ${
+        allowEdits
+          ? 'WORKSPACE EDITS ENABLED — implement/fix directly and verify.'
+          : 'READ-ONLY — inspect and propose/report without modifying files.'
+      }`,
+      ...revisionSection,
+      '',
+      'Please complete this task now and end with a concise summary of what you did & verified so the GM can review and approve it.',
+    ]
+      .filter((line) => line !== '')
+      .join('\n');
+
+    if (dryRun) {
+      const summary = `[Dry-run] ${agent.name} (${task.assigneeRole || agent.role}) completed "${task.title}"${
+        task.revisionCount ? ` (Revision #${task.revisionCount})` : ''
+      } and moved it to Review.`;
+      task.resultSummary = summary;
+      task.running = false;
+      task.status = 'review';
+      task.updatedAt = new Date().toISOString();
+      this.scheduledDeskAgentIds.delete(agent.id);
+      this.saveState();
+      this.emitSnapshot();
+      return { ok: true, task, agentId: agent.id, detail: summary };
+    }
+
+    const agentRef = agent;
+    void (async () => {
+      try {
+        let res: DispatchResult;
+        if (agentRef.isManaged) {
+          res = await this.pool.sendMessageAndWait(agentRef.id, prompt, {
+            timeoutMs: 240_000,
+            allowEdits,
+          });
+        } else {
+          res = await this.dispatchMessage({
+            agentId: agentRef.id,
+            message: prompt,
+            expectReply: true,
+            waitSeconds: 240,
+          });
+        }
+
+        const currentTask = this.tasks.find((t) => t.id === taskId);
+        if (!currentTask) return;
+
+        const replyText = (res.reply || '').trim();
+        const succeeded = Boolean(res.ok && (replyText || res.status === 'replied' || res.status === 'sent'));
+        currentTask.running = false;
+        currentTask.updatedAt = new Date().toISOString();
+
+        if (succeeded) {
+          currentTask.resultSummary = replyText
+            ? truncate(replyText, 1600)
+            : `Completed by ${agentRef.name} (${res.detail || res.status}). Ready for your review.`;
+          currentTask.runError = undefined;
+          currentTask.status = 'review';
+        } else {
+          currentTask.runError = res.detail || `Agent turn did not complete (${res.status})`;
+        }
+      } catch (err) {
+        const currentTask = this.tasks.find((t) => t.id === taskId);
+        if (currentTask) {
+          currentTask.running = false;
+          currentTask.runError =
+            err instanceof Error ? truncate(err.message, 220) : 'Task execution failed';
+          currentTask.updatedAt = new Date().toISOString();
+        }
+      } finally {
+        this.scheduledDeskAgentIds.delete(agentRef.id);
+        this.saveState();
+        this.emitSnapshot();
+      }
+    })();
+
+    return {
+      ok: true,
+      task,
+      agentId: agent.id,
+      detail: `${agent.name} (${task.assigneeRole || agent.role}) picked up "${task.title}" — will move to Review when done.`,
+    };
+  }
+
+  async reviseTask(
+    taskId: string,
+    feedback: string,
+    opts?: { allowEdits?: boolean; dryRun?: boolean }
+  ): Promise<{ ok: boolean; task: SprintTask; agentId?: string; detail: string }> {
+    const task = this.tasks.find((t) => t.id === taskId);
+    if (!task) {
+      throw new Error('Task not found');
+    }
+    const clean = feedback.trim();
+    if (!clean) {
+      throw new Error('Revision feedback is required');
+    }
+    task.revisionNotes = [...(task.revisionNotes || []), clean];
+    task.revisionCount = (task.revisionCount || 0) + 1;
+    task.updatedAt = new Date().toISOString();
+    this.saveState();
+    return this.runTask(taskId, opts);
+  }
+
+  approveTask(taskId: string): SprintTask | null {
+    const task = this.tasks.find((t) => t.id === taskId);
+    if (!task) return null;
+    task.status = 'done';
+    task.running = false;
+    task.runError = undefined;
+    task.updatedAt = new Date().toISOString();
+    this.saveState();
+    this.emitSnapshot();
+    return task;
   }
 
   deleteTask(taskId: string): boolean {

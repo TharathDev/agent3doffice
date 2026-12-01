@@ -144,6 +144,7 @@ export const App: React.FC = () => {
   const [alertsEnabled, setAlertsEnabled] = useState<boolean>(() => loadAlertsEnabled());
   const prevWaitingIdsRef = useRef<Set<string>>(new Set());
   const prevExecRunningRef = useRef<boolean>(false);
+  const prevTaskStatusesRef = useRef<Map<string, string>>(new Map());
   const [providerCatalog, setProviderCatalog] = useState<ProviderModelCatalog | null>(null);
   const [loadingCatalog, setLoadingCatalog] = useState(false);
   const [doorOpenUntil, setDoorOpenUntil] = useState<number>(0);
@@ -291,6 +292,12 @@ export const App: React.FC = () => {
     const execJustFinished = prevExecRunningRef.current && !execRunning;
     prevExecRunningRef.current = execRunning;
 
+    const prevTaskMap = prevTaskStatusesRef.current;
+    const newlyInReview = snapshot.tasks.filter(
+      (t) => t.status === 'review' && prevTaskMap.get(t.id) === 'in_progress'
+    );
+    prevTaskStatusesRef.current = new Map(snapshot.tasks.map((t) => [t.id, t.status]));
+
     if (!alertsEnabled) return;
     if (newlyWaiting.length > 0) {
       playStudioChime('attention');
@@ -302,8 +309,16 @@ export const App: React.FC = () => {
         'Scheduled execution finished',
         `"${snapshot.meeting.topic}" steps completed — agents returned to Rest Lounge.`
       );
+    } else if (newlyInReview.length > 0) {
+      playStudioChime('complete');
+      const first = newlyInReview[0];
+      notify('success', `"${first.title}" completed by ${first.assigneeName || 'agent'} — ready in Review!`);
+      notifyDesktopIfHidden(
+        'Task ready for your review',
+        `${first.assigneeName || 'Agent'} finished "${first.title}" and moved it to Review.`
+      );
     }
-  }, [snapshot.agents, snapshot.meeting, alertsEnabled]);
+  }, [snapshot.agents, snapshot.meeting, snapshot.tasks, alertsEnabled, notify]);
 
   const handleToggleAlerts = () => {
     const next = !alertsEnabled;
@@ -1243,6 +1258,14 @@ export const App: React.FC = () => {
             open={taskBoardOpen}
             tasks={snapshot.tasks}
             agents={snapshot.agents}
+            roleProfiles={roleProfiles}
+            cliStatus={providerCatalog?.cliStatus}
+            defaultCwd={defaultCwd}
+            recentWorkspaces={recentWorkspaces}
+            onFocusAgent={(agentId) => {
+              setTaskBoardOpen(false);
+              handleSelectAgent(agentId);
+            }}
             onClose={() => setTaskBoardOpen(false)}
             onNotify={notify}
           />

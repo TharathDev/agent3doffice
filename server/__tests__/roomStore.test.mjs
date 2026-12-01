@@ -43,17 +43,38 @@ test('RoomStore meeting lifecycle and sprint task CRUD work end-to-end', async (
     }
   }
 
-  // Create, update, and delete a sprint task
+  // Create, assign a role, click "Do It" (auto-moves to Review), Revise, Approve -> Done, and delete
   const task = store.createTask({
     title: 'Verify multi-agent Scrum integration',
     description: 'Ensure Claude, Codex, and Gemini sessions appear in the 3D room',
-    assigneeId: agents[0]?.id,
+    assigneeRole: 'Dev',
+    provider: 'claude',
     priority: 'high',
   });
   assert.equal(task.status, 'backlog');
+  assert.equal(task.assigneeRole, 'Dev');
 
-  const updated = store.updateTask(task.id, { status: 'in_progress' });
-  assert.equal(updated?.status, 'in_progress');
+  const runOut = await store.runTask(task.id, { dryRun: true, allowEdits: true });
+  assert.equal(runOut.ok, true);
+  assert.ok(runOut.agentId, 'Running a role-assigned backlog task must spawn/bind an agent');
+  assert.equal(runOut.task.status, 'review', 'Completed task must automatically move to Review');
+  assert.ok(runOut.task.resultSummary && runOut.task.resultSummary.length > 0);
+
+  const reviseOut = await store.reviseTask(task.id, 'Please also verify error handling', {
+    dryRun: true,
+    allowEdits: true,
+  });
+  assert.equal(reviseOut.ok, true);
+  assert.equal(reviseOut.task.revisionCount, 1);
+  assert.equal(reviseOut.task.status, 'review', 'Revised task must return to Review after completion');
+  assert.ok(reviseOut.task.revisionNotes?.includes('Please also verify error handling'));
+
+  const approved = store.approveTask(task.id);
+  assert.equal(approved?.status, 'done', 'Approved review task must move cleanly to Done');
+  // Clean up the spawned task specialist so agent counts stay tidy for subsequent assertions
+  if (runOut.agentId) {
+    store.removeManagedAgent(runOut.agentId);
+  }
 
   // Convene role-based meeting with fresh isolated specialist sessions (desk agents untouched)
   const testCwd = process.cwd();

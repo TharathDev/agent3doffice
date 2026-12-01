@@ -178,6 +178,16 @@ export interface SprintTask {
   assigneeId?: string;
   assigneeName?: string;
   provider?: AgentProvider;
+  assigneeRole?: string;
+  assigneeModel?: string;
+  assigneeEffort?: ReasoningEffort;
+  assigneePersona?: string;
+  cwd?: string;
+  running?: boolean;
+  resultSummary?: string;
+  revisionNotes?: string[];
+  revisionCount?: number;
+  runError?: string;
   priority: 'low' | 'medium' | 'high';
   createdAt: string;
   updatedAt: string;

@@ -7,6 +7,7 @@ import { execFile } from 'node:child_process';
 import express from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
 import type {
+  AgentProvider,
   DispatchRequest,
   MeetingMode,
   MeetingRoleSpec,
@@ -505,6 +506,12 @@ app.post('/api/tasks', (req, res) => {
     title?: string;
     description?: string;
     assigneeId?: string;
+    assigneeRole?: string;
+    provider?: AgentProvider;
+    assigneeModel?: string;
+    assigneeEffort?: 'low' | 'medium' | 'high';
+    assigneePersona?: string;
+    cwd?: string;
     priority?: 'low' | 'medium' | 'high';
     status?: TaskStatus;
   };
@@ -516,6 +523,12 @@ app.post('/api/tasks', (req, res) => {
     title: body.title,
     description: body.description,
     assigneeId: body.assigneeId,
+    assigneeRole: body.assigneeRole,
+    provider: body.provider,
+    assigneeModel: body.assigneeModel,
+    assigneeEffort: body.assigneeEffort,
+    assigneePersona: body.assigneePersona,
+    cwd: body.cwd,
     priority: body.priority,
     status: body.status,
   });
@@ -529,6 +542,56 @@ app.patch('/api/tasks/:id', (req, res) => {
     return;
   }
   res.json({ ok: true, task: updated });
+});
+
+app.post('/api/tasks/:id/run', async (req, res) => {
+  const body = (req.body || {}) as { allowEdits?: boolean; dryRun?: boolean; cwd?: string };
+  try {
+    const out = await store.runTask(decodeURIComponent(req.params.id), {
+      allowEdits: body.allowEdits,
+      dryRun: Boolean(body.dryRun),
+      cwd: body.cwd,
+    });
+    res.json(out);
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      detail: err instanceof Error ? err.message : 'Failed to start task',
+    });
+  }
+});
+
+app.post('/api/tasks/:id/revise', async (req, res) => {
+  const body = (req.body || {}) as {
+    feedback?: string;
+    allowEdits?: boolean;
+    dryRun?: boolean;
+  };
+  if (!body.feedback?.trim()) {
+    res.status(400).json({ ok: false, detail: 'feedback is required' });
+    return;
+  }
+  try {
+    const out = await store.reviseTask(decodeURIComponent(req.params.id), body.feedback, {
+      allowEdits: body.allowEdits,
+      dryRun: Boolean(body.dryRun),
+    });
+    res.json(out);
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      detail: err instanceof Error ? err.message : 'Failed to request revision',
+    });
+  }
+});
+
+app.post('/api/tasks/:id/approve', (req, res) => {
+  const task = store.approveTask(decodeURIComponent(req.params.id));
+  if (!task) {
+    res.status(404).json({ ok: false, detail: 'Task not found' });
+    return;
+  }
+  res.json({ ok: true, task });
 });
 
 app.delete('/api/tasks/:id', (req, res) => {
