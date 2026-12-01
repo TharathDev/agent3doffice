@@ -194,6 +194,7 @@ export interface RoomSnapshot {
   meetingHistory: MeetingSession[];
   tasks: SprintTask[];
   health: DiscoveryHealth;
+  dismissedCount?: number;
 }
 
 export interface DispatchRequest {

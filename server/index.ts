@@ -259,6 +259,16 @@ app.post('/api/agents/:id/stop', (req, res) => {
   res.json({ ok });
 });
 
+app.post('/api/agents/restore-dismissed', (_req, res) => {
+  const restored = store.restoreDismissedAgents();
+  res.json({ ok: true, restored });
+});
+
+app.post('/api/agents/dismiss-resting', (_req, res) => {
+  const dismissed = store.dismissAllRestingAgents();
+  res.json({ ok: true, dismissed });
+});
+
 app.delete('/api/agents/:id', (req, res) => {
   const ok = store.removeManagedAgent(decodeURIComponent(req.params.id));
   res.json({ ok });

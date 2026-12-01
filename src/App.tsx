@@ -420,6 +420,39 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleClearRestLounge = async () => {
+    try {
+      const res = await roomApi.dismissAllRestingAgents();
+      if (res.dismissed > 0) {
+        if (selectedAgent?.zone === 'rest') {
+          setSelectedAgentId(null);
+          setChatExpanded(false);
+        }
+        moveCameraToPreset('overview');
+        notify(
+          'info',
+          `Said bye to ${res.dismissed} resting agent${res.dismissed === 1 ? '' : 's'} — walking out of the office.`
+        );
+      }
+    } catch {
+      notify('error', 'Failed to clear resting agents');
+    }
+  };
+
+  const handleRestoreDismissed = async () => {
+    try {
+      const res = await roomApi.restoreDismissedAgents();
+      if (res.restored > 0) {
+        notify(
+          'success',
+          `Restored ${res.restored} dismissed session${res.restored === 1 ? '' : 's'} to the Rest Lounge.`
+        );
+      }
+    } catch {
+      notify('error', 'Failed to restore dismissed sessions');
+    }
+  };
+
   return (
     <div className="app-shell">
       {/* Figma-Style Pan + Locked Isometric 3D Office Canvas */}
@@ -789,6 +822,32 @@ export const App: React.FC = () => {
               </>
             )}
           </div>
+
+          {(stats.resting > 0 || (snapshot.dismissedCount ?? 0) > 0) && (
+            <div className="roster-rest-bar">
+              {stats.resting > 0 && (
+                <button
+                  type="button"
+                  className="roster-rest-btn is-bye"
+                  title="Say bye to all idle resting agents so they walk out of the office"
+                  onClick={() => void handleClearRestLounge()}
+                >
+                  Say Bye All Rest ({stats.resting})
+                </button>
+              )}
+              {(snapshot.dismissedCount ?? 0) > 0 && (
+                <button
+                  type="button"
+                  className="roster-rest-btn"
+                  title="Bring back previously dismissed external resting sessions"
+                  onClick={() => void handleRestoreDismissed()}
+                >
+                  <RotateCcw size={10} />
+                  Restore ({snapshot.dismissedCount})
+                </button>
+              )}
+            </div>
+          )}
 
           <div className="roster-footer">
             <span>Claude {snapshot.health.claude.count}</span>

@@ -273,6 +273,14 @@ export const roomApi = {
     jsonFetch<{ ok: boolean }>(`/api/agents/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
+  restoreDismissedAgents: () =>
+    jsonFetch<{ ok: boolean; restored: number }>('/api/agents/restore-dismissed', {
+      method: 'POST',
+    }),
+  dismissAllRestingAgents: () =>
+    jsonFetch<{ ok: boolean; dismissed: number }>('/api/agents/dismiss-resting', {
+      method: 'POST',
+    }),
   startMeeting: (payload: {
     mode: MeetingMode;
     topic: string;

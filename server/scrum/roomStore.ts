@@ -378,6 +378,7 @@ export class RoomStore {
         codex: { ...this.health.codex, count: codexCount },
         gemini: { ...this.health.gemini, count: geminiCount },
       },
+      dismissedCount: Object.keys(this.dismissedAgents).length,
     };
   }
 
@@ -505,6 +506,39 @@ export class RoomStore {
     }
 
     return false;
+  }
+
+  restoreDismissedAgents(): number {
+    const count = Object.keys(this.dismissedAgents).length;
+    if (count === 0) return 0;
+    this.dismissedAgents = {};
+    this.saveState();
+    this.emitSnapshot();
+    return count;
+  }
+
+  dismissAllRestingAgents(): number {
+    const resting = this.getAgents().filter((a) => a.zone === 'rest' && !a.inMeeting);
+    if (resting.length === 0) return 0;
+    let count = 0;
+    for (const a of resting) {
+      this.scheduledDeskAgentIds.delete(a.id);
+      this.postExecutionRestIds.delete(a.id);
+      if (this.pool.removeAgent(a.id)) {
+        count += 1;
+      } else {
+        const ext = this.externalAgents.find((e) => e.id === a.id);
+        if (ext) {
+          this.dismissedAgents[a.id] = ext.updatedAt || new Date().toISOString();
+          count += 1;
+        }
+      }
+    }
+    if (count > 0) {
+      this.saveState();
+      this.emitSnapshot();
+    }
+    return count;
   }
 
   // --- Meeting Room & Scrum Engine ---
