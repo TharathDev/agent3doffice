@@ -2,7 +2,7 @@
   "name": "agent-rooms",
   "version": "1.0.0",
   "private": true,
-  "description": "3D Interactive AI Agent Room & Scrum Mission Control for Claude, Codex, and Gemini/Antigravity",
+  "description": "Watch your local Claude Code, Codex & Gemini agents work in a live 3D isometric office and run multi-agent ClawChat meetings — zero cloud backend.",
   "type": "module",
   "bin": {
     "agent-rooms": "./dist-server/server/index.js"

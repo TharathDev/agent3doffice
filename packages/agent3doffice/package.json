@@ -1,7 +1,7 @@
 {
   "name": "agent3doffice",
-  "version": "1.0.0",
-  "description": "Local bridge CLI for Agent3DOffice — connect your local Claude, Codex, and Gemini sessions to your 3D AI Office with zero cloud server",
+  "version": "1.0.1",
+  "description": "Watch your local Claude Code, Codex & Gemini agents work in a live 3D isometric office and run multi-agent ClawChat meetings — zero cloud backend.",
   "keywords": [
     "ai",
     "agents",

@@ -1,8 +1,39 @@
-# agent3doffice
+# Agent3DOffice
 
-Local bridge CLI for **Agent3DOffice** — view and coordinate your live **Claude Code**, **Codex**, and **Gemini / Antigravity** sessions in a 3D isometric office with multi-agent ClawChat meetings.
+**Watch your local Claude Code, Codex, and Gemini / Antigravity agents come alive in a 3D isometric office — and gather multi-agent specialists into a live ClawChat-style Meeting Room to debate, critique, and converge on real solutions.**
 
-**Zero cloud server:** the hosted 3D web UI connects directly from your browser to `http://127.0.0.1:4310` on your own machine with a one-time pairing token.
+**Zero cloud backend.** One command connects the hosted 3D studio directly to your own machine over `127.0.0.1` with a one-time pairing token.
+
+```bash
+npx agent3doffice
+```
+
+> **Live Web Studio:** [https://agent-rooms-cyan.vercel.app](https://agent-rooms-cyan.vercel.app) · **Source:** [github.com/TharathDev/ai-rooms](https://github.com/TharathDev/ai-rooms)
+
+---
+
+### Live 3D Isometric AI Office
+
+See every active **Claude Code**, **Codex**, and **Gemini / Antigravity** session across VS Code, Terminal CLI, Codex App, and Antigravity IDE working at their own desks, waving in the **Attention Corner (`??!!!`)** when they need your input, or relaxing in the **Rest Lounge** when idle.
+
+![Agent3DOffice 3D Isometric AI Office Preview](https://raw.githubusercontent.com/TharathDev/ai-rooms/main/assets/preview-office.png)
+
+---
+
+### Multi-Agent ClawChat Meeting Room
+
+Pick specialists by role (**Tech Lead**, **Backend**, **DB Architect**, **UI/UX Designer**, **Frontend**, **QA / Security**, or custom roles), set the target repo folder, and watch them propose ideas, `@mention` and correct each other's architecture across structured debate rounds, `[PASS]` when aligned, and save a permanent Markdown conclusion record — **without disturbing your active desk sessions**.
+
+![Agent3DOffice Multi-Agent ClawChat Meeting Room Preview](https://raw.githubusercontent.com/TharathDev/ai-rooms/main/assets/preview-meeting.png)
+
+---
+
+## Why Developers Use Agent3DOffice
+
+- **Instant Visibility Across All AI Tools:** Automatically discovers live **Claude Code**, **Codex**, and **Gemini / Antigravity** sessions on your machine with hover cards showing role, repo folder, provider, and live task.
+- **Attention Corner (`??!!!`):** Agents waiting for a decision walk to the front corner and wave with a clickable `??!!!` alert so blocked terminals never get buried.
+- **ClawChat-Style Multi-Agent Debates:** 2-round `Propose → Cross-Critique & Correct` flow, clickable `@Name` direct routing, `[PASS]` quiet consensus rows, per-agent Mute controls, and Markdown meeting conclusion notes saved locally.
+- **100% Local & Private:** Your code, prompts, sessions, and meeting notes never touch a cloud server. `npx agent3doffice` binds to `127.0.0.1:4310`, generates a one-time 32-char pairing token in the URL `#hash` (never sent to Vercel), and stores state cleanly in `~/.agent3doffice/`.
 
 ## Quick Start
 
@@ -12,25 +43,18 @@ Run from **any directory** (no repo clone required):
 npx agent3doffice
 ```
 
-This will:
-1. Start the local bridge on `http://127.0.0.1:4310` with a fresh random pairing token.
-2. Open [https://agent-rooms-cyan.vercel.app](https://agent-rooms-cyan.vercel.app) automatically paired via the URL `#hash` fragment (never sent to Vercel).
-3. Store room state and saved meeting notes cleanly in `~/.agent3doffice/`.
+### CLI Options
 
-## Options
+| Flag | Description |
+| :--- | :--- |
+| `--port <number>` | Local bridge port (default: `4310`) |
+| `--no-open` | Print the paired browser URL without auto-opening |
+| `--token <secret>` | Use a fixed pairing token instead of auto-generating |
+| `--ui <url>` | Pair with a custom hosted frontend URL |
+| `--allow-origin <origins>` | Extra comma-separated CORS origins |
+| `-h, --help` | Show help message |
 
-```bash
-npx agent3doffice --port 4310           # Custom local port
-npx agent3doffice --no-open             # Print paired URL without opening browser
-npx agent3doffice --token my-secret     # Use a fixed pairing token
-npx agent3doffice --ui https://...      # Pair with a custom hosted frontend
-```
+### Requirements
 
-## Requirements
-
-- Node.js `>= 22.5.0`
-- Chrome, Edge, Arc, or Brave for direct `https://` → `http://127.0.0.1` loopback connections (for Safari or remote devices, expose your bridge via Tailscale Serve or Cloudflare Tunnel and enter the URL in the **Local Bridge Connection** modal).
-
-## Source
-
-https://github.com/TharathDev/ai-rooms
+- **Node.js `>= 22.5.0`**
+- **Chrome, Edge, Arc, or Brave** for direct `https://` → `http://127.0.0.1` loopback connections *(for Safari or remote devices, connect through a private Tailscale Serve or Cloudflare Tunnel URL inside the **Local Bridge Connection** modal).*
