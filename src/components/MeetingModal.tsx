@@ -567,7 +567,7 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
                     >
                       <span
                         className="chat-avatar-sm"
-                        style={{ background: palette.dark, color: palette.primary, borderColor: palette.primary }}
+                        style={{ background: palette.primary, color: '#111112', borderColor: 'transparent' }}
                       >
                         {initialsFor(a.name)}
                       </span>
@@ -704,9 +704,9 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
                           className="chat-avatar"
                           style={
                             isUser
-                              ? { background: '#2b2412', color: '#eab308', borderColor: '#eab308' }
+                              ? { background: '#d4a146', color: '#111112', borderColor: 'transparent' }
                               : palette
-                                ? { background: palette.dark, color: palette.primary, borderColor: palette.primary }
+                                ? { background: palette.primary, color: '#111112', borderColor: 'transparent' }
                                 : undefined
                           }
                         >
@@ -715,9 +715,20 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
                         <div className="claw-msg-content">
                           <div className="claw-msg-head">
                             <strong className="claw-author">{msg.senderName}</strong>
+                            {isUser && (
+                              <span
+                                className="claw-engine-tag"
+                                style={{ background: '#d4a146', color: '#111112' }}
+                              >
+                                You
+                              </span>
+                            )}
                             {msg.role && <span className="claw-role-tag">{msg.role}</span>}
                             {palette && (
-                              <span className="claw-engine-tag" style={{ color: palette.primary }}>
+                              <span
+                                className="claw-engine-tag"
+                                style={{ background: palette.primary, color: '#111112' }}
+                              >
                                 {palette.label}
                               </span>
                             )}
@@ -752,7 +763,7 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
                       <div className="claw-typing-row">
                         <div
                           className="chat-avatar"
-                          style={{ background: pal.dark, color: pal.primary, borderColor: pal.primary }}
+                          style={{ background: pal.primary, color: '#111112', borderColor: 'transparent' }}
                         >
                           {initialsFor(speaker.name)}
                         </div>

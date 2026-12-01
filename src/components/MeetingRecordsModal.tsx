@@ -241,15 +241,15 @@ export const MeetingRecordsModal: React.FC<MeetingRecordsModalProps> = ({
                           style={
                             isUser
                               ? {
-                                  background: '#221f18',
-                                  color: '#e5b85c',
-                                  borderColor: 'rgba(229, 184, 92, 0.45)',
+                                  background: '#d4a146',
+                                  color: '#111112',
+                                  borderColor: 'transparent',
                                 }
                               : palette
                                 ? {
-                                    background: 'var(--surface-inset)',
-                                    color: 'var(--text)',
-                                    borderColor: palette.primary,
+                                    background: palette.primary,
+                                    color: '#111112',
+                                    borderColor: 'transparent',
                                   }
                                 : undefined
                           }
@@ -259,9 +259,20 @@ export const MeetingRecordsModal: React.FC<MeetingRecordsModalProps> = ({
                         <div className="claw-msg-content">
                           <div className="claw-msg-head">
                             <strong className="claw-author">{msg.senderName}</strong>
+                            {isUser && (
+                              <span
+                                className="claw-engine-tag"
+                                style={{ background: '#d4a146', color: '#111112' }}
+                              >
+                                You
+                              </span>
+                            )}
                             {msg.role && <span className="claw-role-tag">{msg.role}</span>}
                             {palette && (
-                              <span className="claw-engine-tag" style={{ color: palette.primary }}>
+                              <span
+                                className="claw-engine-tag"
+                                style={{ background: palette.primary, color: '#111112' }}
+                              >
                                 {palette.label}
                               </span>
                             )}
