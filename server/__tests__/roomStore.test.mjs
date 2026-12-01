@@ -144,6 +144,26 @@ test('RoomStore meeting lifecycle and sprint task CRUD work end-to-end', async (
   const unmutedMeeting = store.toggleMuteParticipant(targetSpecialist.id);
   assert.equal(unmutedMeeting?.mutedIds?.includes(targetSpecialist.id), false);
 
+  // Test sequential scheduled execution pipeline (auto role order + Meeting Chat trace)
+  const execOut = await store.startMeetingExecution({
+    allowEdits: true,
+    dryRun: true,
+    note: 'Implement schema, write tests, then review',
+  });
+  assert.equal(execOut.ok, true);
+  assert.equal(execOut.steps, 3);
+  const execState = store.getSnapshot().meeting?.execution;
+  assert.ok(execState, 'Execution state should be stored on meeting');
+  assert.equal(execState.running, false);
+  assert.equal(execState.steps.length, 3);
+  assert.ok(execState.steps.every((s) => s.status === 'done'));
+  const execMsgs = (store.getSnapshot().meeting?.messages ?? []).filter(
+    (m) => m.kind === 'execution'
+  );
+  assert.equal(execMsgs.length, 3, 'Each scheduled agent step must post a trace update into Meeting Chat');
+  assert.equal(execMsgs[0].executionStep?.index, 1);
+  assert.equal(execMsgs[2].executionStep?.index, 3);
+
   const draft = store.generateMeetingConclusionDraft();
   assert.ok(draft.includes('Design RBAC schema and API migration'));
 

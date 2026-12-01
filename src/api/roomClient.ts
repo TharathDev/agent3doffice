@@ -332,6 +332,24 @@ export const roomApi = {
     jsonFetch<{ ok: boolean; stopped: boolean }>('/api/meeting/roundtable/stop', {
       method: 'POST',
     }),
+  startMeetingExecution: (payload?: {
+    agentOrder?: string[];
+    note?: string;
+    allowEdits?: boolean;
+    dryRun?: boolean;
+    perAgentTimeoutSec?: number;
+  }) =>
+    jsonFetch<{ ok: boolean; started: boolean; steps: number; detail: string }>(
+      '/api/meeting/execute',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload || {}),
+      }
+    ),
+  stopMeetingExecution: () =>
+    jsonFetch<{ ok: boolean; stopped: boolean }>('/api/meeting/execute/stop', {
+      method: 'POST',
+    }),
   getConclusionDraft: () =>
     jsonFetch<{ ok: boolean; draft: string }>('/api/meeting/conclusion-draft'),
   endMeeting: (conclusion?: string) =>

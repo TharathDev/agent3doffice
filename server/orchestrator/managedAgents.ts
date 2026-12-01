@@ -211,7 +211,12 @@ export class ManagedAgentPool {
     return true;
   }
 
-  sendMessage(agentId: string, message: string, dryRun?: boolean): DispatchResult {
+  sendMessage(
+    agentId: string,
+    message: string,
+    dryRun?: boolean,
+    opts?: { allowEdits?: boolean }
+  ): DispatchResult {
     const record = this.records.get(agentId);
     if (!record) {
       return { ok: false, agentId, status: 'error', detail: 'Managed agent not found' };
@@ -243,7 +248,7 @@ export class ManagedAgentPool {
     record.session.currentTask = truncate(message, 180);
     record.session.status = 'working';
     record.session.updatedAt = entry.timestamp;
-    this.runTurn(record, message);
+    this.runTurn(record, message, Boolean(opts?.allowEdits));
     this.onChange?.();
     return {
       ok: true,
@@ -256,9 +261,11 @@ export class ManagedAgentPool {
   sendMessageAndWait(
     agentId: string,
     message: string,
-    opts?: { dryRun?: boolean; timeoutMs?: number; signal?: AbortSignal }
+    opts?: { dryRun?: boolean; timeoutMs?: number; signal?: AbortSignal; allowEdits?: boolean }
   ): Promise<DispatchResult> {
-    const initial = this.sendMessage(agentId, message, opts?.dryRun);
+    const initial = this.sendMessage(agentId, message, opts?.dryRun, {
+      allowEdits: opts?.allowEdits,
+    });
     if (opts?.dryRun || !initial.ok) {
       return Promise.resolve(initial);
     }
@@ -332,7 +339,7 @@ export class ManagedAgentPool {
     this.onActivity?.(record.session.id, entry);
   }
 
-  private runTurn(record: ManagedRecord, prompt: string) {
+  private runTurn(record: ManagedRecord, prompt: string, allowEdits = false) {
     const { provider, cwd, name } = record.session;
     const isFollowUp = record.turnCount > 0;
     record.turnCount += 1;
@@ -348,12 +355,14 @@ export class ManagedAgentPool {
         record.requestedEffort && claudeSupportsEffort
           ? ['--effort', record.requestedEffort]
           : [];
+      const permArgs = allowEdits ? ['--permission-mode', 'acceptEdits'] : [];
       if (isFollowUp && record.cliSessionId) {
         args = [
           '--resume',
           record.cliSessionId,
           ...modelArgs,
           ...effortArgs,
+          ...permArgs,
           '-p',
           prompt,
           '--output-format',
@@ -367,6 +376,7 @@ export class ManagedAgentPool {
           name,
           ...modelArgs,
           ...effortArgs,
+          ...permArgs,
           '-p',
           prompt,
           '--output-format',
@@ -379,6 +389,7 @@ export class ManagedAgentPool {
       const effortArgs = record.requestedEffort
         ? ['-c', `model_reasoning_effort="${record.requestedEffort}"`]
         : [];
+      const sandboxMode = allowEdits ? 'workspace-write' : 'read-only';
       if (isFollowUp && record.cliSessionId) {
         args = [
           'exec',
@@ -386,6 +397,8 @@ export class ManagedAgentPool {
           record.cliSessionId,
           '--json',
           '--skip-git-repo-check',
+          '-c',
+          `sandbox_mode="${sandboxMode}"`,
           ...modelArgs,
           ...effortArgs,
           prompt,
@@ -395,7 +408,7 @@ export class ManagedAgentPool {
           'exec',
           '--json',
           '--sandbox',
-          'read-only',
+          sandboxMode,
           '--skip-git-repo-check',
           '-C',
           cwd,
@@ -410,6 +423,7 @@ export class ManagedAgentPool {
         record.requestedModel,
         record.requestedEffort
       );
+      const modeArgs = allowEdits ? ['--mode', 'accept-edits'] : [];
       if (isFollowUp && record.cliSessionId) {
         args = [
           '--add-dir',
@@ -417,6 +431,7 @@ export class ManagedAgentPool {
           '--conversation',
           record.cliSessionId,
           ...agyModelAndEffortArgs,
+          ...modeArgs,
           '-p',
           prompt,
           '--output-format',
@@ -427,6 +442,7 @@ export class ManagedAgentPool {
           '--add-dir',
           cwd,
           ...agyModelAndEffortArgs,
+          ...modeArgs,
           '-p',
           prompt,
           '--output-format',

@@ -77,8 +77,13 @@ export interface MeetingMessage {
   role?: string;
   content: string;
   mentions?: string[];
-  kind?: 'chat' | 'proposal' | 'critique' | 'pass' | 'system';
+  kind?: 'chat' | 'proposal' | 'critique' | 'pass' | 'execution' | 'system';
   round?: number;
+  executionStep?: {
+    index: number;
+    total: number;
+    status: ExecutionStepStatus;
+  };
   deliveryStatus?:
     | 'local'
     | 'dry_run'
@@ -100,6 +105,29 @@ export interface PendingReplyInfo {
   startedAt: string;
 }
 
+export type ExecutionStepStatus = 'queued' | 'running' | 'done' | 'failed' | 'skipped';
+
+export interface MeetingExecutionStep {
+  agentId: string;
+  agentName: string;
+  role: string;
+  provider: AgentProvider;
+  order: number;
+  status: ExecutionStepStatus;
+  startedAt?: string;
+  completedAt?: string;
+  summary?: string;
+}
+
+export interface MeetingExecutionState {
+  running: boolean;
+  startedAt: string;
+  completedAt?: string;
+  currentStepIndex: number;
+  allowEdits: boolean;
+  steps: MeetingExecutionStep[];
+}
+
 export interface MeetingSession {
   id: string;
   active: boolean;
@@ -116,6 +144,7 @@ export interface MeetingSession {
   messages: MeetingMessage[];
   roundCount?: number;
   roundtableRunning?: boolean;
+  execution?: MeetingExecutionState | null;
   activeSpeakerId?: string | null;
   pendingReplies?: PendingReplyInfo[];
   conclusion?: string;

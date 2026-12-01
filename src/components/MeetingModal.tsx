@@ -17,6 +17,10 @@ import {
   Volume2,
   VolumeX,
   Check,
+  ListOrdered,
+  ArrowUp,
+  ArrowDown,
+  Loader2,
 } from 'lucide-react';
 import type {
   AgentProvider,
@@ -32,6 +36,25 @@ import { ChatMessageBody } from './ChatMessageBody';
 
 function stripRoundPrefix(text: string): string {
   return text.replace(/^\s*\[Round(?:table)?\s*#\d+(?:\s+Dry-Run)?\]\s*/i, '');
+}
+
+function suggestRoleRank(role: string): number {
+  const r = role.toLowerCase();
+  if (r.includes('architect') || r.includes('lead') || r.includes('db') || r.includes('schema')) return 1;
+  if (
+    r === 'dev' ||
+    r.includes('developer') ||
+    r.includes('backend') ||
+    r.includes('frontend') ||
+    r.includes('fullstack')
+  ) {
+    return 2;
+  }
+  if (r.includes('tester') || r.includes('test')) return 3;
+  if (r.includes('qa') || r.includes('quality') || r.includes('review')) return 4;
+  if (r.includes('devops') || r.includes('infra') || r.includes('sre')) return 5;
+  if (r.includes('security') || r.includes('cyber') || r.includes('sec')) return 6;
+  return 3;
 }
 
 function initialsFor(name: string): string {
@@ -107,14 +130,42 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
   const [conclusionDraft, setConclusionDraft] = useState('');
   const [loadingDraft, setLoadingDraft] = useState(false);
   const [ending, setEnding] = useState(false);
+  // Sequential scheduled execution panel
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [scheduleOrder, setScheduleOrder] = useState<string[]>([]);
+  const [scheduleExcluded, setScheduleExcluded] = useState<Set<string>>(() => new Set());
+  const [scheduleAllowEdits, setScheduleAllowEdits] = useState(true);
+  const [scheduleNote, setScheduleNote] = useState('');
+  const [startingSchedule, setStartingSchedule] = useState(false);
   const feedEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!meeting?.active) {
       setConfirmingEnd(false);
       setConclusionDraft('');
+      setScheduleOpen(false);
+      setScheduleOrder([]);
+      setScheduleExcluded(new Set());
+      setScheduleNote('');
     }
   }, [meeting?.active]);
+
+  useEffect(() => {
+    if (!meeting?.active) return;
+    const muted = new Set(meeting.mutedIds || []);
+    const eligible = meeting.participantIds.filter((id) => !muted.has(id));
+    setScheduleOrder((prev) => {
+      const kept = prev.filter((id) => eligible.includes(id));
+      const added = eligible
+        .filter((id) => !kept.includes(id))
+        .sort((aId, bId) => {
+          const aRole = meeting.roleAssignments?.[aId] || agents.find((x) => x.id === aId)?.role || '';
+          const bRole = meeting.roleAssignments?.[bId] || agents.find((x) => x.id === bId)?.role || '';
+          return suggestRoleRank(aRole) - suggestRoleRank(bRole);
+        });
+      return [...kept, ...added];
+    });
+  }, [meeting?.active, meeting?.participantIds, meeting?.mutedIds, meeting?.roleAssignments, agents]);
 
   useEffect(() => {
     if (open && !cwd) {
@@ -270,6 +321,55 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
   const handleStopRound = async () => {
     await roomApi.stopRoundtable();
     onNotify('info', 'Roundtable paused.');
+  };
+
+  const moveScheduleItem = (index: number, delta: -1 | 1) => {
+    setScheduleOrder((prev) => {
+      const target = index + delta;
+      if (target < 0 || target >= prev.length) return prev;
+      const copy = [...prev];
+      const [item] = copy.splice(index, 1);
+      copy.splice(target, 0, item);
+      return copy;
+    });
+  };
+
+  const toggleScheduleExclude = (agentId: string) => {
+    setScheduleExcluded((prev) => {
+      const next = new Set(prev);
+      if (next.has(agentId)) next.delete(agentId);
+      else next.add(agentId);
+      return next;
+    });
+  };
+
+  const handleStartScheduledExecution = async () => {
+    const activeOrder = scheduleOrder.filter((id) => !scheduleExcluded.has(id));
+    if (activeOrder.length === 0) {
+      onNotify('warn', 'Select at least one agent in the execution schedule.');
+      return;
+    }
+    setStartingSchedule(true);
+    try {
+      const res = await roomApi.startMeetingExecution({
+        agentOrder: activeOrder,
+        note: scheduleNote.trim() || undefined,
+        allowEdits: scheduleAllowEdits,
+        dryRun,
+      });
+      onNotify(res.ok ? 'success' : 'warn', res.detail);
+      setScheduleOpen(false);
+      setScheduleNote('');
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Could not start scheduled execution');
+    } finally {
+      setStartingSchedule(false);
+    }
+  };
+
+  const handleStopExecution = async () => {
+    await roomApi.stopMeetingExecution();
+    onNotify('info', 'Scheduled execution stopped.');
   };
 
   const handleOpenEndFlow = async () => {
@@ -645,7 +745,40 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
               </form>
             ) : (
               <>
-                {(meeting.roundtableRunning || (meeting.pendingReplies && meeting.pendingReplies.length > 0)) && (
+                {meeting.execution && meeting.execution.steps.length > 0 && (
+                  <div className="exec-strip" aria-label="Scheduled execution progress">
+                    <div className="exec-strip-steps">
+                      {meeting.execution.steps.map((step) => (
+                        <span
+                          key={step.agentId}
+                          className={`exec-step-pill is-${step.status}`}
+                          title={step.summary || `${step.order}. ${step.agentName} (${step.role}) — ${step.status}`}
+                        >
+                          {step.status === 'running' ? (
+                            <Loader2 size={11} className="spin" />
+                          ) : step.status === 'done' ? (
+                            <Check size={11} />
+                          ) : (
+                            <span className="exec-step-num">{step.order}</span>
+                          )}
+                          <strong>{step.agentName}</strong>
+                          <span className="exec-step-role">{step.role}</span>
+                        </span>
+                      ))}
+                    </div>
+                    {meeting.execution.running && (
+                      <button
+                        type="button"
+                        className="btn btn-warn btn-xs"
+                        onClick={handleStopExecution}
+                      >
+                        <Square size={11} /> Stop
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {(meeting.roundtableRunning || (meeting.pendingReplies && meeting.pendingReplies.length > 0)) && !meeting.execution?.running && (
                   <div className="roundtable-banner">
                     <div className="roundtable-banner-left">
                       <Radio size={13} className="text-ok" />
@@ -737,6 +870,14 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
                               </span>
                             )}
                             {msg.round && <span className="claw-round-tag">R{msg.round}</span>}
+                            {msg.executionStep && (
+                              <span
+                                className={`claw-exec-tag is-${msg.executionStep.status}`}
+                              >
+                                Step {msg.executionStep.index}/{msg.executionStep.total} ·{' '}
+                                {msg.executionStep.status}
+                              </span>
+                            )}
                             {msg.deliveryStatus === 'dry_run' && (
                               <span className="pill mini muted-pill">dry-run</span>
                             )}
@@ -845,7 +986,127 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
                     >
                       <CheckSquare size={12} /> Converge Final Plan
                     </button>
+                    <button
+                      type="button"
+                      className={`chip chip-schedule ${scheduleOpen ? 'is-active' : ''}`}
+                      disabled={Boolean(meeting.execution?.running)}
+                      title="Schedule agents to execute & evaluate each other sequentially (1 → N) and log live trace updates here"
+                      onClick={() => setScheduleOpen((v) => !v)}
+                    >
+                      <ListOrdered size={12} />
+                      {meeting.execution?.running ? 'Executing Schedule…' : 'Run Schedule (1 → N)'}
+                    </button>
                   </div>
+
+                  {scheduleOpen && (
+                    <div className="exec-schedule-panel" aria-label="Configure sequential execution schedule">
+                      <div className="exec-schedule-head">
+                        <div>
+                          <strong>Sequential Execution Schedule</strong>
+                          <span>
+                            Agents move to desks one-by-one, evaluate earlier steps, and post trace updates here
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="icon-btn-sm"
+                          aria-label="Close schedule panel"
+                          onClick={() => setScheduleOpen(false)}
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+
+                      <div className="exec-schedule-list">
+                        {scheduleOrder.map((aid, idx) => {
+                          const ag = seatedAgents.find((a) => a.id === aid);
+                          if (!ag) return null;
+                          const pal = PROVIDER_COLORS[ag.provider];
+                          const roleLabel = meeting.roleAssignments?.[ag.id] || ag.role;
+                          const excluded = scheduleExcluded.has(aid);
+                          const stepNum = excluded
+                            ? null
+                            : scheduleOrder
+                                .slice(0, idx + 1)
+                                .filter((id) => !scheduleExcluded.has(id)).length;
+                          return (
+                            <div
+                              key={aid}
+                              className={`exec-step-row ${excluded ? 'is-excluded' : ''}`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={!excluded}
+                                onChange={() => toggleScheduleExclude(aid)}
+                                aria-label={`Include ${ag.name} in schedule`}
+                              />
+                              <span className="exec-order-badge">{stepNum ?? '—'}</span>
+                              <span className="dot" style={{ background: pal.primary }} />
+                              <strong className="exec-row-name">{ag.name}</strong>
+                              <span className="claw-role-tag">{roleLabel}</span>
+                              <span className="exec-row-provider">{pal.label}</span>
+                              <div className="exec-row-arrows">
+                                <button
+                                  type="button"
+                                  className="icon-btn-sm"
+                                  disabled={idx === 0}
+                                  title="Move earlier"
+                                  aria-label={`Move ${ag.name} earlier`}
+                                  onClick={() => moveScheduleItem(idx, -1)}
+                                >
+                                  <ArrowUp size={11} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="icon-btn-sm"
+                                  disabled={idx === scheduleOrder.length - 1}
+                                  title="Move later"
+                                  aria-label={`Move ${ag.name} later`}
+                                  onClick={() => moveScheduleItem(idx, 1)}
+                                >
+                                  <ArrowDown size={11} />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <div className="exec-schedule-foot">
+                        <input
+                          type="text"
+                          className="exec-note-input"
+                          value={scheduleNote}
+                          onChange={(e) => setScheduleNote(e.target.value)}
+                          placeholder="Optional handoff note (e.g. fix auth bug first, then run tests & audit)…"
+                        />
+                        <label className="check-inline" title="Allow executing agents to modify files in the workspace">
+                          <input
+                            type="checkbox"
+                            checked={scheduleAllowEdits}
+                            onChange={(e) => setScheduleAllowEdits(e.target.checked)}
+                          />
+                          <span>Allow edits</span>
+                        </label>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-xs"
+                          disabled={
+                            startingSchedule ||
+                            scheduleOrder.filter((id) => !scheduleExcluded.has(id)).length === 0
+                          }
+                          onClick={() => void handleStartScheduledExecution()}
+                        >
+                          {startingSchedule ? (
+                            <Loader2 size={12} className="spin" />
+                          ) : (
+                            <Play size={11} />
+                          )}
+                          Start Sequence ({scheduleOrder.filter((id) => !scheduleExcluded.has(id)).length})
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   <textarea
                     ref={composerRef}

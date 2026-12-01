@@ -281,6 +281,14 @@ export const MeetingRecordsModal: React.FC<MeetingRecordsModalProps> = ({
                               </span>
                             )}
                             {msg.round && <span className="claw-round-tag">R{msg.round}</span>}
+                            {msg.executionStep && (
+                              <span
+                                className={`claw-exec-tag is-${msg.executionStep.status}`}
+                              >
+                                Step {msg.executionStep.index}/{msg.executionStep.total} ·{' '}
+                                {msg.executionStep.status}
+                              </span>
+                            )}
                             {msg.deliveryStatus === 'dry_run' && (
                               <span className="pill mini muted-pill">dry-run</span>
                             )}

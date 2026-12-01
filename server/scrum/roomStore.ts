@@ -6,6 +6,7 @@ import type {
   DiscoveryHealth,
   DispatchRequest,
   DispatchResult,
+  MeetingExecutionStep,
   MeetingMessage,
   MeetingMode,
   MeetingRoleSpec,
@@ -171,6 +172,8 @@ export class RoomStore {
   private scanning = false;
   private meetingAbort: AbortController | null = null;
   private roundtableAbort: AbortController | null = null;
+  private executionAbort: AbortController | null = null;
+  private executingAgentId: string | null = null;
 
   constructor() {
     this.loadState();
@@ -275,13 +278,16 @@ export class RoomStore {
       // Active working sessions sit at PC chairs;
       // sessions stuck waiting / asking a question walk to the front near corner (`attention`) facing the user;
       // inactive sessions within the last 4 hours rest in the Rest Lounge.
-      const zone: AgentSession['zone'] = inMeeting
-        ? 'meeting'
-        : a.status === 'waiting'
-          ? 'attention'
-          : a.status === 'working'
-            ? 'desk'
-            : 'rest';
+      const isExecutingAtDesk = this.executingAgentId === a.id;
+      const zone: AgentSession['zone'] = isExecutingAtDesk
+        ? 'desk'
+        : inMeeting
+          ? 'meeting'
+          : a.status === 'waiting'
+            ? 'attention'
+            : a.status === 'working'
+              ? 'desk'
+              : 'rest';
 
       const customName = this.customNames[a.id];
       const displayName = customName
@@ -1222,6 +1228,424 @@ export class RoomStore {
     return true;
   }
 
+  private roleExecutionRank(role: string): number {
+    const r = role.toLowerCase();
+    if (r.includes('architect') || r.includes('lead') || r.includes('db') || r.includes('schema')) {
+      return 1;
+    }
+    if (
+      r === 'dev' ||
+      r.includes('developer') ||
+      r.includes('backend') ||
+      r.includes('frontend') ||
+      r.includes('fullstack') ||
+      r.includes('engineer') && !r.includes('test') && !r.includes('qa') && !r.includes('devops')
+    ) {
+      return 2;
+    }
+    if (r.includes('tester') || r.includes('test')) return 3;
+    if (r.includes('qa') || r.includes('quality') || r.includes('review')) return 4;
+    if (r.includes('devops') || r.includes('infra') || r.includes('sre')) return 5;
+    if (r.includes('security') || r.includes('cyber') || r.includes('sec')) return 6;
+    return 3;
+  }
+
+  private buildExecutionStepPrompt(params: {
+    target: AgentSession;
+    assignedRole: string;
+    stepIndex: number;
+    totalSteps: number;
+    allSteps: MeetingExecutionStep[];
+    completedReports: Array<{ order: number; name: string; role: string; status: string; output: string }>;
+    gmNote?: string;
+    allowEdits: boolean;
+  }): string {
+    if (!this.meeting) return '';
+    const meetingCwd = this.meeting.cwd || params.target.cwd || process.cwd();
+    const meetingRepo = this.meeting.repoName || repoNameFromPath(meetingCwd);
+
+    // Recent substantive meeting discussion so this agent remembers everything agreed
+    const discussion: string[] = [];
+    let budget = 4200;
+    const msgs = this.meeting.messages.filter(
+      (m) =>
+        m.senderId !== 'system' &&
+        m.kind !== 'execution' &&
+        m.deliveryStatus !== 'dry_run' &&
+        m.deliveryStatus !== 'error'
+    );
+    for (let i = msgs.length - 1; i >= 0 && discussion.length < 10; i--) {
+      const m = msgs[i];
+      const who = m.senderId === 'user' ? 'GM (User)' : `${m.senderName}${m.role ? ` (${m.role})` : ''}`;
+      const line = `[${who}]: ${truncate(m.content, 520)}`;
+      if (budget - line.length < 0 && discussion.length > 0) break;
+      budget -= line.length;
+      discussion.unshift(line);
+    }
+
+    const scheduleOverview = params.allSteps
+      .map(
+        (s) =>
+          `${s.order}. @${s.agentName} (${s.role} · ${s.provider.toUpperCase()})${
+            s.agentId === params.target.id ? '  <-- YOUR TURN NOW' : ''
+          }`
+      )
+      .join('\n');
+
+    const handoffSection =
+      params.completedReports.length > 0
+        ? [
+            '',
+            'Completed Earlier Steps (evaluate & build on these):',
+            ...params.completedReports.map(
+              (r) => `--- Step ${r.order}: @${r.name} (${r.role}) [${r.status}] ---\n${truncate(r.output, 1400)}`
+            ),
+          ]
+        : [];
+
+    const nextStep = params.allSteps[params.stepIndex + 1];
+    const isEvaluatorRole =
+      /qa|test|security|cyber|review/i.test(params.assignedRole) && params.completedReports.length > 0;
+
+    return [
+      `[Scheduled Meeting Execution — Step ${params.stepIndex + 1}/${params.totalSteps}]`,
+      `Working Directory: ${meetingCwd} (repo: ${meetingRepo})`,
+      `Meeting Topic: ${this.meeting.topic}`,
+      this.meeting.agenda ? `Context: ${this.meeting.agenda}` : '',
+      params.gmNote ? `GM Execution Note: ${params.gmNote}` : '',
+      `You are @${params.target.name} (${params.assignedRole}).`,
+      `Execution Mode: ${
+        params.allowEdits
+          ? 'WORKSPACE EDITS ENABLED — implement/fix/verify your part directly in the repo.'
+          : 'READ-ONLY EVALUATION — inspect, run checks, and report exact findings without editing files.'
+      }`,
+      '',
+      'Scheduled Agent Pipeline:',
+      scheduleOverview,
+      ...(discussion.length > 0 ? ['', 'Agreed Meeting Discussion:', ...discussion] : []),
+      ...handoffSection,
+      '',
+      'Your Action Now:',
+      isEvaluatorRole
+        ? `1. Evaluate the changes and reports from earlier step(s) from your ${params.assignedRole} perspective. Run relevant checks/tests/audits and fix or clearly flag any defects.`
+        : `1. Execute what you identified and agreed to in the meeting for your ${params.assignedRole} role.`,
+      `2. Post a clear, traceable update for the Meeting Chat with:\n   - **Done**: concrete changes, fixes, or verification performed\n   - **Evaluation / Findings**: pass/fail results, issues caught, or remaining risks${
+        nextStep
+          ? `\n   - **Handoff to @${nextStep.agentName} (${nextStep.role})**: what they should verify or do next`
+          : ''
+      }`,
+      '3. Keep the update concise and grounded in real files/commands you actually inspected or ran.',
+    ]
+      .filter((s) => s !== '')
+      .join('\n');
+  }
+
+  /**
+   * Run a sequential, role-scheduled execution pipeline after (or during) a meeting:
+   * Agent 1 executes at a desk -> posts traceable report in Meeting Chat ->
+   * Agent 2 evaluates & executes next with Agent 1's handoff -> ... -> Agent N.
+   */
+  async startMeetingExecution(params?: {
+    agentOrder?: string[];
+    note?: string;
+    allowEdits?: boolean;
+    dryRun?: boolean;
+    perAgentTimeoutSec?: number;
+  }): Promise<{ ok: boolean; started: boolean; steps: number; detail: string }> {
+    if (!this.meeting || !this.meeting.active) {
+      throw new Error('No active meeting. Start or resume a meeting first.');
+    }
+    if (this.meeting.execution?.running) {
+      return {
+        ok: true,
+        started: false,
+        steps: this.meeting.execution.steps.length,
+        detail: 'Scheduled execution pipeline is already running.',
+      };
+    }
+
+    // Pause any active discussion roundtable cleanly before executing
+    if (this.roundtableAbort) {
+      this.roundtableAbort.abort();
+      this.roundtableAbort = null;
+      this.meeting.roundtableRunning = false;
+    }
+
+    const allAgents = this.getAgents();
+    const mutedSet = new Set(this.meeting.mutedIds || []);
+    const activeIds = this.meeting.participantIds.filter(
+      (id) => !mutedSet.has(id) && allAgents.some((a) => a.id === id)
+    );
+
+    let orderedIds: string[];
+    if (Array.isArray(params?.agentOrder) && params.agentOrder.length > 0) {
+      orderedIds = params.agentOrder.filter((id) => activeIds.includes(id));
+    } else {
+      orderedIds = [...activeIds].sort((aId, bId) => {
+        const aRole = this.meeting?.roleAssignments?.[aId] || allAgents.find((x) => x.id === aId)?.role || '';
+        const bRole = this.meeting?.roleAssignments?.[bId] || allAgents.find((x) => x.id === bId)?.role || '';
+        return this.roleExecutionRank(aRole) - this.roleExecutionRank(bRole);
+      });
+    }
+
+    if (orderedIds.length === 0) {
+      throw new Error('No unmuted participants available to schedule for execution.');
+    }
+
+    const allowEdits = params?.allowEdits !== false;
+    const dryRun = Boolean(params?.dryRun);
+    const now = new Date().toISOString();
+    const steps: MeetingExecutionStep[] = orderedIds.map((id, idx) => {
+      const a = allAgents.find((x) => x.id === id)!;
+      return {
+        agentId: a.id,
+        agentName: a.name,
+        role: this.meeting?.roleAssignments?.[a.id] || a.role,
+        provider: a.provider,
+        order: idx + 1,
+        status: 'queued',
+      };
+    });
+
+    this.meeting.execution = {
+      running: true,
+      startedAt: now,
+      currentStepIndex: 0,
+      allowEdits,
+      steps,
+    };
+
+    const sequenceSummary = steps.map((s) => `${s.order}. ${s.agentName} (${s.role})`).join(' → ');
+    const startSysMsg: MeetingMessage = {
+      id: crypto.randomUUID(),
+      timestamp: now,
+      senderId: 'system',
+      senderName: 'Execution Scheduler',
+      content: `Scheduled execution started (${allowEdits ? 'edits enabled' : 'read-only check'}${
+        dryRun ? ' · dry-run' : ''
+      }): ${sequenceSummary}${params?.note?.trim() ? `\nDirective: ${params.note.trim()}` : ''}`,
+      deliveryStatus: dryRun ? 'dry_run' : 'local',
+    };
+    this.meeting.messages.push(startSysMsg);
+    this.emitMeetingMessage(startSysMsg);
+    this.saveState();
+    this.emitSnapshot();
+
+    const perAgentMs = Math.min(300, Math.max(20, params?.perAgentTimeoutSec ?? 150)) * 1000;
+    const meetingId = this.meeting.id;
+
+    // Dry-run executes immediately so GM can verify the exact step-by-step handoff schedule
+    if (dryRun) {
+      for (let i = 0; i < steps.length; i++) {
+        const step = steps[i];
+        step.startedAt = new Date().toISOString();
+        step.status = 'done';
+        step.completedAt = step.startedAt;
+        const next = steps[i + 1];
+        const preview = `Would move to a working desk (${
+          allowEdits ? 'edits enabled' : 'read-only'
+        }), execute agreed ${step.role} tasks${
+          i > 0 ? ` while evaluating Step ${i} (${steps[i - 1].agentName})'s output` : ''
+        }, and ${
+          next
+            ? `hand off trace to Step ${next.order}: @${next.agentName} (${next.role}).`
+            : 'post final verification summary.'
+        }`;
+        step.summary = truncate(preview, 220);
+        const msg: MeetingMessage = {
+          id: crypto.randomUUID(),
+          timestamp: step.completedAt,
+          senderId: step.agentId,
+          senderName: step.agentName,
+          provider: step.provider,
+          role: step.role,
+          content: preview,
+          kind: 'execution',
+          executionStep: { index: step.order, total: steps.length, status: 'done' },
+          deliveryStatus: 'dry_run',
+        };
+        this.meeting.messages.push(msg);
+        this.emitMeetingMessage(msg);
+      }
+      this.meeting.execution.running = false;
+      this.meeting.execution.currentStepIndex = -1;
+      this.meeting.execution.completedAt = new Date().toISOString();
+      this.saveState();
+      this.emitSnapshot();
+      return {
+        ok: true,
+        started: true,
+        steps: steps.length,
+        detail: `Dry-run schedule previewed (${steps.length} steps).`,
+      };
+    }
+
+    const abortController = new AbortController();
+    this.executionAbort = abortController;
+
+    void (async () => {
+      const completedReports: Array<{
+        order: number;
+        name: string;
+        role: string;
+        status: string;
+        output: string;
+      }> = [];
+
+      try {
+        for (let i = 0; i < steps.length; i++) {
+          if (abortController.signal.aborted || !this.meeting || this.meeting.id !== meetingId) {
+            break;
+          }
+          const step = steps[i];
+          const currentAgents = this.getAgents();
+          const agent = currentAgents.find((a) => a.id === step.agentId);
+          if (!agent) {
+            step.status = 'skipped';
+            continue;
+          }
+
+          // Move this agent to a working PC desk in the 3D office while executing
+          this.meeting.execution!.currentStepIndex = i;
+          step.status = 'running';
+          step.startedAt = new Date().toISOString();
+          this.executingAgentId = agent.id;
+          this.meeting.activeSpeakerId = agent.id;
+          this.addPendingReply(agent, `executing step ${step.order}/${steps.length} at desk`);
+          this.emitSnapshot();
+
+          const composedPrompt = this.buildExecutionStepPrompt({
+            target: agent,
+            assignedRole: step.role,
+            stepIndex: i,
+            totalSteps: steps.length,
+            allSteps: steps,
+            completedReports,
+            gmNote: params?.note?.trim(),
+            allowEdits,
+          });
+
+          let res: DispatchResult;
+          if (agent.isManaged) {
+            res = await this.pool.sendMessageAndWait(agent.id, composedPrompt, {
+              timeoutMs: perAgentMs,
+              signal: abortController.signal,
+              allowEdits,
+            });
+          } else {
+            res = await this.dispatchMessage({
+              agentId: agent.id,
+              message: composedPrompt,
+              expectReply: true,
+              waitSeconds: Math.round(perAgentMs / 1000),
+            });
+          }
+
+          this.removePendingReply(agent.id);
+          this.executingAgentId = null;
+
+          if (abortController.signal.aborted || !this.meeting || this.meeting.id !== meetingId) {
+            step.status = 'skipped';
+            break;
+          }
+
+          const replyText = (res.reply || '').trim();
+          const succeeded = Boolean(res.ok && (replyText || res.status === 'replied'));
+          step.status = succeeded ? 'done' : 'failed';
+          step.completedAt = new Date().toISOString();
+          const finalBody = replyText
+            ? replyText
+            : succeeded
+              ? `Completed step ${step.order}/${steps.length} (${res.detail || res.status}).`
+              : `Step ${step.order}/${steps.length} could not complete (${res.status}): ${
+                  res.detail || 'Error'
+                }`;
+          step.summary = truncate(finalBody, 240);
+
+          completedReports.push({
+            order: step.order,
+            name: step.agentName,
+            role: step.role,
+            status: step.status,
+            output: finalBody,
+          });
+
+          const traceMsg: MeetingMessage = {
+            id: crypto.randomUUID(),
+            timestamp: step.completedAt,
+            senderId: agent.id,
+            senderName: agent.name,
+            provider: agent.provider,
+            role: step.role,
+            content: finalBody,
+            kind: 'execution',
+            executionStep: { index: step.order, total: steps.length, status: step.status },
+            deliveryStatus: res.status,
+            detail: res.detail,
+          };
+          this.meeting.messages.push(traceMsg);
+          this.emitMeetingMessage(traceMsg);
+          this.saveState();
+          this.emitSnapshot();
+        }
+      } finally {
+        this.executingAgentId = null;
+        if (this.meeting && this.meeting.id === meetingId && this.meeting.execution) {
+          this.meeting.execution.running = false;
+          this.meeting.execution.currentStepIndex = -1;
+          this.meeting.execution.completedAt = new Date().toISOString();
+          this.meeting.activeSpeakerId = null;
+          this.meeting.pendingReplies = [];
+
+          const doneCount = this.meeting.execution.steps.filter((s) => s.status === 'done').length;
+          const finishMsg: MeetingMessage = {
+            id: crypto.randomUUID(),
+            timestamp: this.meeting.execution.completedAt,
+            senderId: 'system',
+            senderName: 'Execution Scheduler',
+            content: abortController.signal.aborted
+              ? `Scheduled execution stopped by GM (${doneCount}/${steps.length} steps completed).`
+              : `Scheduled execution finished (${doneCount}/${steps.length} steps completed). Full trace saved in Meeting Chat.`,
+            deliveryStatus: 'local',
+          };
+          this.meeting.messages.push(finishMsg);
+          this.emitMeetingMessage(finishMsg);
+          this.saveState();
+          this.emitSnapshot();
+        }
+        this.executionAbort = null;
+      }
+    })();
+
+    return {
+      ok: true,
+      started: true,
+      steps: steps.length,
+      detail: `Scheduled execution started (${steps.length} steps): ${sequenceSummary}`,
+    };
+  }
+
+  stopMeetingExecution(): boolean {
+    if (!this.executionAbort) return false;
+    this.executionAbort.abort();
+    this.executionAbort = null;
+    this.executingAgentId = null;
+    if (this.meeting?.execution) {
+      this.meeting.execution.running = false;
+      this.meeting.execution.currentStepIndex = -1;
+      for (const step of this.meeting.execution.steps) {
+        if (step.status === 'queued' || step.status === 'running') {
+          step.status = 'skipped';
+        }
+      }
+      this.meeting.activeSpeakerId = null;
+      this.meeting.pendingReplies = [];
+      this.saveState();
+      this.emitSnapshot();
+    }
+    return true;
+  }
+
   generateMeetingConclusionDraft(): string {
     if (!this.meeting) return '';
     const m = this.meeting;
@@ -1344,6 +1768,9 @@ export class RoomStore {
     if (!this.meeting) return null;
     this.roundtableAbort?.abort();
     this.roundtableAbort = null;
+    this.executionAbort?.abort();
+    this.executionAbort = null;
+    this.executingAgentId = null;
     this.meetingAbort?.abort();
     this.meetingAbort = null;
 

@@ -408,6 +408,36 @@ app.post('/api/meeting/roundtable/stop', (_req, res) => {
   res.json({ ok: true, stopped });
 });
 
+app.post('/api/meeting/execute', async (req, res) => {
+  const body = req.body as {
+    agentOrder?: string[];
+    note?: string;
+    allowEdits?: boolean;
+    dryRun?: boolean;
+    perAgentTimeoutSec?: number;
+  };
+  try {
+    const out = await store.startMeetingExecution({
+      agentOrder: Array.isArray(body.agentOrder) ? body.agentOrder : undefined,
+      note: body.note,
+      allowEdits: body.allowEdits,
+      dryRun: Boolean(body.dryRun),
+      perAgentTimeoutSec: body.perAgentTimeoutSec,
+    });
+    res.json(out);
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      detail: err instanceof Error ? err.message : 'Failed to start scheduled execution',
+    });
+  }
+});
+
+app.post('/api/meeting/execute/stop', (_req, res) => {
+  const stopped = store.stopMeetingExecution();
+  res.json({ ok: true, stopped });
+});
+
 app.post('/api/meeting/end', (req, res) => {
   const body = (req.body || {}) as { conclusion?: string };
   const ended = store.endMeeting({ conclusion: body.conclusion });
