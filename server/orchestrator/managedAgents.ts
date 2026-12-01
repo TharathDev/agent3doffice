@@ -202,6 +202,43 @@ export class ManagedAgentPool {
     if (changed) this.onChange?.();
   }
 
+  /**
+   * Release meeting specialists to the Rest Lounge instead of deleting them out of the office.
+   * Caps idle meeting alumni at `maxRetained` so the Rest Lounge stays tidy across many meetings.
+   */
+  releaseMeetingAgentsToRest(maxRetained = 6): void {
+    let changed = false;
+    const now = new Date().toISOString();
+    const meetingOnlyRecords: ManagedRecord[] = [];
+
+    for (const record of this.records.values()) {
+      if (record.session.isMeetingOnly) {
+        if (record.proc && !record.proc.killed) {
+          record.proc.kill('SIGTERM');
+        }
+        record.session.inMeeting = false;
+        record.session.zone = 'rest';
+        record.session.status = 'idle';
+        record.session.currentTask = 'Resting in lounge after meeting';
+        record.session.updatedAt = now;
+        meetingOnlyRecords.push(record);
+        changed = true;
+      }
+    }
+
+    // Keep the most recent `maxRetained` alumni in the Rest Lounge; trim older ones cleanly
+    if (meetingOnlyRecords.length > maxRetained) {
+      meetingOnlyRecords.sort((a, b) =>
+        (b.session.startedAt || '').localeCompare(a.session.startedAt || '')
+      );
+      for (const stale of meetingOnlyRecords.slice(maxRetained)) {
+        this.records.delete(stale.session.id);
+      }
+    }
+
+    if (changed) this.onChange?.();
+  }
+
   renameAgent(agentId: string, name: string, role?: string): boolean {
     const record = this.records.get(agentId);
     if (!record) return false;

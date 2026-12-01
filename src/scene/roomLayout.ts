@@ -268,6 +268,21 @@ export function computeAgentPlacements(agents: AgentSession[]): {
     });
   });
 
+  // Visual desk-to-desk handoff: when an agent is actively briefing/handing off to a teammate,
+  // walk them over to stand right beside the teammate's desk facing them!
+  for (const p of placements) {
+    if (!p.agent.handoffTargetId) continue;
+    const target = placements.find((other) => other.agent.id === p.agent.handoffTargetId);
+    if (!target) continue;
+    const standX = target.targetPosition.x + 1.15;
+    const standZ = target.targetPosition.z + 0.35;
+    p.targetPosition = { x: standX, y: 0, z: standZ };
+    p.targetRotationY = Math.atan2(
+      target.targetPosition.x - standX,
+      target.targetPosition.z - standZ
+    );
+  }
+
   return { desks, meetingSeats, placements };
 }
 

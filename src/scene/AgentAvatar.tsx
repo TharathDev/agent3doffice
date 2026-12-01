@@ -339,8 +339,8 @@ export const AgentAvatar: React.FC<AgentAvatarProps> = ({
         leftArmRef.current.rotation.x = -0.2;
         rightArmRef.current.rotation.x = -2.55;
         rightArmRef.current.rotation.z = -0.25 + Math.sin(t * 8.5) * 0.28;
-      } else if (isSpeaking && !walking) {
-        // Active speaker gesturing at the round conference table
+      } else if ((isSpeaking || Boolean(agent.handoffLabel)) && !walking) {
+        // Active speaker or desk-to-desk handoff gesturing
         leftArmRef.current.rotation.x = -0.65 + Math.sin(t * 5.2) * 0.22;
         rightArmRef.current.rotation.x = -0.8 + Math.cos(t * 5.8) * 0.25;
         rightArmRef.current.rotation.z = 0;
@@ -758,7 +758,11 @@ export const AgentAvatar: React.FC<AgentAvatarProps> = ({
             </div>
           )}
 
-          {isSpeaking && <span className="speaking-bubble">Speaking…</span>}
+          {agent.handoffLabel ? (
+            <span className="speaking-bubble">{agent.handoffLabel}</span>
+          ) : (
+            isSpeaking && <span className="speaking-bubble">Speaking…</span>
+          )}
 
           {agent.status === 'waiting' && (
             <button

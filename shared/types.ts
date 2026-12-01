@@ -52,6 +52,8 @@ export interface AgentSession {
   isMeetingOnly?: boolean;
   inMeeting: boolean;
   zone: 'desk' | 'meeting' | 'rest' | 'attention';
+  handoffTargetId?: string;
+  handoffLabel?: string;
   inactiveHours: number;
   recentActivity: ActivityEntry[];
 }

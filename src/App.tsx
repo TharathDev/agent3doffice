@@ -859,18 +859,28 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* Active Meeting Floating Banner — stays until GM marks it ended */}
+      {/* Active Meeting / Scheduled Execution Floating Banner */}
       {snapshot.meeting?.active && !meetingModalOpen && (
         <div className="meeting-dock">
           <span className="dot" style={{ background: 'var(--accent)' }} />
           <span className="dock-topic">{snapshot.meeting.topic}</span>
-          <span className="dock-count">{snapshot.meeting.participantIds.length} seated</span>
+          <span className="dock-count">
+            {snapshot.meeting.execution?.running
+              ? (() => {
+                  const ex = snapshot.meeting.execution!;
+                  const cur = ex.steps[ex.currentStepIndex];
+                  return cur
+                    ? `Step ${cur.order}/${ex.steps.length} · ${cur.agentName} (${cur.role})`
+                    : `Executing (${ex.steps.length} steps)`;
+                })()
+              : `${snapshot.meeting.participantIds.length} seated`}
+          </span>
           <button
             type="button"
             className="btn btn-primary btn-xs"
             onClick={() => setMeetingModalOpen(true)}
           >
-            Open Chat
+            {snapshot.meeting.execution?.running ? 'View Trace' : 'Open Chat'}
           </button>
         </div>
       )}
@@ -1002,6 +1012,7 @@ export const App: React.FC = () => {
         recentWorkspaces={recentWorkspaces}
         onClose={() => setMeetingModalOpen(false)}
         onFocusMeetingRoom={() => moveCameraToPreset('meeting')}
+        onFocusDesks={() => moveCameraToPreset('desks')}
         onNotify={notify}
       />
 

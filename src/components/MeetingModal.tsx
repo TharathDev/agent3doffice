@@ -72,6 +72,7 @@ interface MeetingModalProps {
   recentWorkspaces: string[];
   onClose: () => void;
   onFocusMeetingRoom: () => void;
+  onFocusDesks?: () => void;
   onNotify: (level: 'info' | 'success' | 'warn' | 'error', text: string) => void;
 }
 
@@ -106,6 +107,7 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
   recentWorkspaces,
   onClose,
   onFocusMeetingRoom,
+  onFocusDesks,
   onNotify,
 }) => {
   const [mode, setMode] = useState<MeetingMode>('planning');
@@ -362,6 +364,10 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
       onNotify(res.ok ? 'success' : 'warn', res.detail);
       setScheduleOpen(false);
       setScheduleNote('');
+      if (res.ok && !dryRun) {
+        onFocusDesks?.();
+        onClose();
+      }
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Could not start scheduled execution');
     } finally {
@@ -410,6 +416,10 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
       });
       onNotify(res.ok ? 'success' : 'warn', res.detail);
       setConfirmingEnd(false);
+      if (res.ok && !dryRun) {
+        onFocusDesks?.();
+        onClose();
+      }
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Could not start scheduled execution');
     } finally {

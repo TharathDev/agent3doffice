@@ -1317,10 +1317,10 @@ body,
   border-color: var(--border-strong);
 }
 
-/* Active Meeting Dock */
+/* Active Meeting Dock (floats cleanly above the bottom-center Command Dock) */
 .meeting-dock {
   position: fixed;
-  bottom: 58px;
+  bottom: 112px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 18;

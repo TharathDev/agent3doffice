@@ -175,6 +175,9 @@ export class RoomStore {
   private roundtableAbort: AbortController | null = null;
   private executionAbort: AbortController | null = null;
   private executingAgentId: string | null = null;
+  private scheduledDeskAgentIds = new Set<string>();
+  private postExecutionRestIds = new Set<string>();
+  private activeHandoff: { fromAgentId: string; toAgentId: string; label: string } | null = null;
 
   constructor() {
     this.loadState();
@@ -294,16 +297,25 @@ export class RoomStore {
       // Active working sessions sit at PC chairs;
       // sessions stuck waiting / asking a question walk to the front near corner (`attention`) facing the user;
       // inactive sessions within the last 4 hours rest in the Rest Lounge.
-      const isExecutingAtDesk = this.executingAgentId === a.id;
-      const zone: AgentSession['zone'] = isExecutingAtDesk
+      const isScheduledAtDesk =
+        this.executingAgentId === a.id || this.scheduledDeskAgentIds.has(a.id);
+      const isRestingAfterSchedule = this.postExecutionRestIds.has(a.id);
+      const effectiveInMeeting = inMeeting && !isScheduledAtDesk && !isRestingAfterSchedule;
+      const zone: AgentSession['zone'] = isScheduledAtDesk
         ? 'desk'
-        : inMeeting
-          ? 'meeting'
-          : a.status === 'waiting'
-            ? 'attention'
-            : a.status === 'working'
-              ? 'desk'
-              : 'rest';
+        : isRestingAfterSchedule
+          ? 'rest'
+          : effectiveInMeeting
+            ? 'meeting'
+            : a.status === 'waiting'
+              ? 'attention'
+              : a.status === 'working'
+                ? 'desk'
+                : 'rest';
+      const handoff =
+        this.activeHandoff && this.activeHandoff.fromAgentId === a.id
+          ? this.activeHandoff
+          : null;
 
       const customName = this.customNames[a.id];
       const displayName = customName
@@ -320,8 +332,10 @@ export class RoomStore {
           this.customRoles[a.id] ||
           this.meeting?.roleAssignments?.[a.id] ||
           pickPresetRole(a),
-        inMeeting,
+        inMeeting: effectiveInMeeting,
         zone,
+        handoffTargetId: handoff?.toAgentId,
+        handoffLabel: handoff?.label,
         inactiveHours: Math.round(inactiveHours * 100) / 100,
       });
     }
@@ -546,6 +560,9 @@ export class RoomStore {
       provider: a.provider,
     }));
 
+    this.scheduledDeskAgentIds.clear();
+    this.postExecutionRestIds.clear();
+    this.activeHandoff = null;
     this.meetingAbort = new AbortController();
     this.meeting = {
       id: crypto.randomUUID(),
@@ -1450,8 +1467,27 @@ export class RoomStore {
     const perAgentMs = Math.min(300, Math.max(20, params?.perAgentTimeoutSec ?? 150)) * 1000;
     const meetingId = this.meeting.id;
 
-    // Dry-run executes immediately so GM can verify the exact step-by-step handoff schedule
+    const abortableDelay = (ms: number, signal: AbortSignal) =>
+      new Promise<void>((resolve) => {
+        if (signal.aborted) {
+          resolve();
+          return;
+        }
+        const timer = setTimeout(() => {
+          signal.removeEventListener('abort', onAbort);
+          resolve();
+        }, ms);
+        const onAbort = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
+      });
+
+    // Dry-run executes immediately so unit tests stay fast, moving agents to rest after completion
     if (dryRun) {
+      this.postExecutionRestIds.clear();
+      this.scheduledDeskAgentIds = new Set(steps.map((s) => s.agentId));
       for (let i = 0; i < steps.length; i++) {
         const step = steps[i];
         step.startedAt = new Date().toISOString();
@@ -1465,7 +1501,7 @@ export class RoomStore {
         }, and ${
           next
             ? `hand off trace to Step ${next.order}: @${next.agentName} (${next.role}).`
-            : 'post final verification summary.'
+            : 'post final verification summary and return to the Rest Lounge.'
         }`;
         step.summary = truncate(preview, 220);
         const msg: MeetingMessage = {
@@ -1483,6 +1519,8 @@ export class RoomStore {
         this.meeting.messages.push(msg);
         this.emitMeetingMessage(msg);
       }
+      this.scheduledDeskAgentIds.clear();
+      this.postExecutionRestIds = new Set(steps.map((s) => s.agentId));
       this.meeting.execution.running = false;
       this.meeting.execution.currentStepIndex = -1;
       this.meeting.execution.completedAt = new Date().toISOString();
@@ -1495,6 +1533,12 @@ export class RoomStore {
         detail: `Dry-run schedule previewed (${steps.length} steps).`,
       };
     }
+
+    // Move ALL scheduled agents out of the Meeting Room to free PC desk chairs right away!
+    this.postExecutionRestIds.clear();
+    this.activeHandoff = null;
+    this.scheduledDeskAgentIds = new Set(steps.map((s) => s.agentId));
+    this.emitSnapshot();
 
     const abortController = new AbortController();
     this.executionAbort = abortController;
@@ -1521,7 +1565,7 @@ export class RoomStore {
             continue;
           }
 
-          // Move this agent to a working PC desk in the 3D office while executing
+          // Mark this agent actively executing at their working PC desk
           this.meeting.execution!.currentStepIndex = i;
           step.status = 'running';
           step.startedAt = new Date().toISOString();
@@ -1603,9 +1647,27 @@ export class RoomStore {
           this.emitMeetingMessage(traceMsg);
           this.saveState();
           this.emitSnapshot();
+
+          // Visual 3D Handoff Communication: walk over to the next agent's desk and brief them!
+          const nextStep = steps[i + 1];
+          if (nextStep && !abortController.signal.aborted) {
+            this.activeHandoff = {
+              fromAgentId: step.agentId,
+              toAgentId: nextStep.agentId,
+              label: `Handoff → @${nextStep.agentName}`,
+            };
+            this.emitSnapshot();
+            await abortableDelay(2600, abortController.signal);
+            this.activeHandoff = null;
+            this.emitSnapshot();
+          }
         }
       } finally {
         this.executingAgentId = null;
+        this.activeHandoff = null;
+        this.scheduledDeskAgentIds.clear();
+        // Once the entire schedule finishes, all scheduled agents walk together to the Rest Lounge!
+        this.postExecutionRestIds = new Set(steps.map((s) => s.agentId));
         if (this.meeting && this.meeting.id === meetingId && this.meeting.execution) {
           this.meeting.execution.running = false;
           this.meeting.execution.currentStepIndex = -1;
@@ -1620,8 +1682,8 @@ export class RoomStore {
             senderId: 'system',
             senderName: 'Execution Scheduler',
             content: abortController.signal.aborted
-              ? `Scheduled execution stopped by GM (${doneCount}/${steps.length} steps completed).`
-              : `Scheduled execution finished (${doneCount}/${steps.length} steps completed). Full trace saved in Meeting Chat.`,
+              ? `Scheduled execution stopped by GM (${doneCount}/${steps.length} steps completed). Agents returned to Rest Lounge.`
+              : `Scheduled execution finished (${doneCount}/${steps.length} steps completed). Agents moved to the Rest Lounge — trace saved in Meeting Chat.`,
             deliveryStatus: 'local',
           };
           this.meeting.messages.push(finishMsg);
@@ -1646,6 +1708,12 @@ export class RoomStore {
     this.executionAbort.abort();
     this.executionAbort = null;
     this.executingAgentId = null;
+    this.activeHandoff = null;
+    const prevScheduled = Array.from(this.scheduledDeskAgentIds);
+    this.scheduledDeskAgentIds.clear();
+    if (prevScheduled.length > 0) {
+      this.postExecutionRestIds = new Set(prevScheduled);
+    }
     if (this.meeting?.execution) {
       this.meeting.execution.running = false;
       this.meeting.execution.currentStepIndex = -1;
@@ -1833,6 +1901,9 @@ export class RoomStore {
     this.executionAbort?.abort();
     this.executionAbort = null;
     this.executingAgentId = null;
+    this.activeHandoff = null;
+    this.scheduledDeskAgentIds.clear();
+    this.postExecutionRestIds.clear();
     this.meetingAbort?.abort();
     this.meetingAbort = null;
 
@@ -1868,7 +1939,8 @@ export class RoomStore {
       ...this.meetingHistory.filter((m) => m.id !== ended.id),
     ].slice(0, 30);
     this.meeting = null;
-    this.pool.removeMeetingOnlyAgents();
+    // Move meeting specialists to the Rest Lounge instead of deleting them out of the office
+    this.pool.releaseMeetingAgentsToRest();
     this.saveState();
     this.emitSnapshot();
     return ended;
@@ -1948,6 +2020,9 @@ export class RoomStore {
       deliveryStatus: 'local',
     };
 
+    this.scheduledDeskAgentIds.clear();
+    this.postExecutionRestIds.clear();
+    this.activeHandoff = null;
     this.meetingAbort = new AbortController();
     this.meeting = {
       ...record,

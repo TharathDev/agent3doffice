@@ -184,11 +184,12 @@ test('RoomStore meeting lifecycle and sprint task CRUD work end-to-end', async (
 
   assert.equal(store.getSnapshot().meeting, null);
   assert.ok(store.getSnapshot().meetingHistory.some((h) => h.id === ended.id));
-  // Temporary meeting-only specialists must be cleaned up on adjourn
-  assert.equal(
-    store.getAgents().filter((a) => a.isMeetingOnly).length,
-    0,
-    'Temporary meeting specialists should be removed on adjourn'
+  // Meeting specialists should move to the Rest Lounge (not vanish out the door!) on adjourn
+  const meetingAlumni = store.getAgents().filter((a) => a.isMeetingOnly);
+  assert.ok(meetingAlumni.length >= 3, 'Meeting specialists should stay in the Rest Lounge after adjourn');
+  assert.ok(
+    meetingAlumni.every((a) => a.zone === 'rest' && a.inMeeting === false),
+    'Meeting specialists should be resting in the Rest Lounge after adjourn'
   );
 
   // Resume concluded meeting: must re-gather participants & preserve prior chat history
