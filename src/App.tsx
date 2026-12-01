@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Users,
   Plus,
@@ -55,14 +55,29 @@ import {
 import type { CameraGoal } from './scene/CameraRig';
 import { AgentInspector } from './components/AgentInspector';
 import { BrandMark } from './components/BrandMark';
-import { BridgeModal } from './components/BridgeModal';
 import { CommandDock } from './components/CommandDock';
-import { MeetingModal } from './components/MeetingModal';
-import { MeetingRecordsModal } from './components/MeetingRecordsModal';
-import { RoleProfilesModal } from './components/RoleProfilesModal';
-import { TaskBoardModal } from './components/TaskBoardModal';
-import { SpawnAgentModal } from './components/SpawnAgentModal';
-import { RoomCustomizer } from './components/RoomCustomizer';
+
+const BridgeModal = lazy(() =>
+  import('./components/BridgeModal').then((m) => ({ default: m.BridgeModal }))
+);
+const MeetingModal = lazy(() =>
+  import('./components/MeetingModal').then((m) => ({ default: m.MeetingModal }))
+);
+const MeetingRecordsModal = lazy(() =>
+  import('./components/MeetingRecordsModal').then((m) => ({ default: m.MeetingRecordsModal }))
+);
+const RoleProfilesModal = lazy(() =>
+  import('./components/RoleProfilesModal').then((m) => ({ default: m.RoleProfilesModal }))
+);
+const TaskBoardModal = lazy(() =>
+  import('./components/TaskBoardModal').then((m) => ({ default: m.TaskBoardModal }))
+);
+const SpawnAgentModal = lazy(() =>
+  import('./components/SpawnAgentModal').then((m) => ({ default: m.SpawnAgentModal }))
+);
+const RoomCustomizer = lazy(() =>
+  import('./components/RoomCustomizer').then((m) => ({ default: m.RoomCustomizer }))
+);
 
 interface Toast {
   id: number;
@@ -957,12 +972,16 @@ export const App: React.FC = () => {
       )}
 
       {/* Right Live Room & Lighting Customizer Drawer */}
-      <RoomCustomizer
-        open={customizerOpen}
-        theme={roomTheme}
-        onChange={handleRoomThemeChange}
-        onClose={() => setCustomizerOpen(false)}
-      />
+      {customizerOpen && (
+        <Suspense fallback={null}>
+          <RoomCustomizer
+            open={customizerOpen}
+            theme={roomTheme}
+            onChange={handleRoomThemeChange}
+            onClose={() => setCustomizerOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {/* Offline / Pairing Banner when hosted online without local bridge connected */}
       {!connected && (hostedOnline || connectionState === 'auth_required') && !bridgeModalOpen && (
@@ -1118,77 +1137,91 @@ export const App: React.FC = () => {
       </nav>
       )}
 
-      {/* Modals */}
-      <BridgeModal
-        open={bridgeModalOpen}
-        connectionState={connectionState}
-        bridgeCwd={bridgeCwd}
-        onClose={() => setBridgeModalOpen(false)}
-        onConnected={() => setBridgeVersion((v) => v + 1)}
-        onNotify={notify}
-      />
+      {/* Lazy-Loaded Modals */}
+      <Suspense fallback={null}>
+        {bridgeModalOpen && (
+          <BridgeModal
+            open={bridgeModalOpen}
+            connectionState={connectionState}
+            bridgeCwd={bridgeCwd}
+            onClose={() => setBridgeModalOpen(false)}
+            onConnected={() => setBridgeVersion((v) => v + 1)}
+            onNotify={notify}
+          />
+        )}
 
-      <MeetingModal
-        open={meetingModalOpen}
-        agents={snapshot.agents}
-        meeting={snapshot.meeting}
-        roleProfiles={roleProfiles}
-        cliStatus={providerCatalog?.cliStatus}
-        defaultCwd={defaultCwd}
-        recentWorkspaces={recentWorkspaces}
-        onOpenRoleSetup={() => setRoleSetupOpen(true)}
-        onClose={() => setMeetingModalOpen(false)}
-        onFocusMeetingRoom={() => moveCameraToPreset('meeting')}
-        onFocusDesks={() => moveCameraToPreset('desks')}
-        onNotify={notify}
-      />
+        {(meetingModalOpen || Boolean(snapshot.meeting?.active)) && (
+          <MeetingModal
+            open={meetingModalOpen}
+            agents={snapshot.agents}
+            meeting={snapshot.meeting}
+            roleProfiles={roleProfiles}
+            cliStatus={providerCatalog?.cliStatus}
+            defaultCwd={defaultCwd}
+            recentWorkspaces={recentWorkspaces}
+            onOpenRoleSetup={() => setRoleSetupOpen(true)}
+            onClose={() => setMeetingModalOpen(false)}
+            onFocusMeetingRoom={() => moveCameraToPreset('meeting')}
+            onFocusDesks={() => moveCameraToPreset('desks')}
+            onNotify={notify}
+          />
+        )}
 
-      <MeetingRecordsModal
-        open={recordsOpen}
-        records={snapshot.meetingHistory}
-        initialRecordId={selectedRecordId}
-        hasActiveMeeting={Boolean(snapshot.meeting?.active)}
-        resumingMeetingId={resumingMeetingId}
-        onResumeMeeting={(id) => void handleResumeMeeting(id)}
-        onOpenTasks={() => {
-          setRecordsOpen(false);
-          setSelectedRecordId(null);
-          setTaskBoardOpen(true);
-        }}
-        onNotify={notify}
-        onClose={() => {
-          setRecordsOpen(false);
-          setSelectedRecordId(null);
-        }}
-      />
+        {recordsOpen && (
+          <MeetingRecordsModal
+            open={recordsOpen}
+            records={snapshot.meetingHistory}
+            initialRecordId={selectedRecordId}
+            hasActiveMeeting={Boolean(snapshot.meeting?.active)}
+            resumingMeetingId={resumingMeetingId}
+            onResumeMeeting={(id) => void handleResumeMeeting(id)}
+            onOpenTasks={() => {
+              setRecordsOpen(false);
+              setSelectedRecordId(null);
+              setTaskBoardOpen(true);
+            }}
+            onNotify={notify}
+            onClose={() => {
+              setRecordsOpen(false);
+              setSelectedRecordId(null);
+            }}
+          />
+        )}
 
-      <TaskBoardModal
-        open={taskBoardOpen}
-        tasks={snapshot.tasks}
-        agents={snapshot.agents}
-        onClose={() => setTaskBoardOpen(false)}
-        onNotify={notify}
-      />
+        {taskBoardOpen && (
+          <TaskBoardModal
+            open={taskBoardOpen}
+            tasks={snapshot.tasks}
+            agents={snapshot.agents}
+            onClose={() => setTaskBoardOpen(false)}
+            onNotify={notify}
+          />
+        )}
 
-      <SpawnAgentModal
-        open={spawnOpen}
-        defaultCwd={defaultCwd}
-        recentWorkspaces={recentWorkspaces}
-        onClose={() => setSpawnOpen(false)}
-        onAgentSpawned={handleAgentSpawned}
-        onNotify={notify}
-      />
+        {spawnOpen && (
+          <SpawnAgentModal
+            open={spawnOpen}
+            defaultCwd={defaultCwd}
+            recentWorkspaces={recentWorkspaces}
+            onClose={() => setSpawnOpen(false)}
+            onAgentSpawned={handleAgentSpawned}
+            onNotify={notify}
+          />
+        )}
 
-      <RoleProfilesModal
-        open={roleSetupOpen}
-        profiles={roleProfiles}
-        catalog={providerCatalog}
-        loadingCatalog={loadingCatalog}
-        onRefreshCatalog={handleRefreshProviderCatalog}
-        onChange={handleRoleProfilesChange}
-        onClose={() => setRoleSetupOpen(false)}
-        onNotify={notify}
-      />
+        {roleSetupOpen && (
+          <RoleProfilesModal
+            open={roleSetupOpen}
+            profiles={roleProfiles}
+            catalog={providerCatalog}
+            loadingCatalog={loadingCatalog}
+            onRefreshCatalog={handleRefreshProviderCatalog}
+            onChange={handleRoleProfilesChange}
+            onClose={() => setRoleSetupOpen(false)}
+            onNotify={notify}
+          />
+        )}
+      </Suspense>
 
       {/* Toasts */}
       <div className="toast-stack" aria-live="polite">

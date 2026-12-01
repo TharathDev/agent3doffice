@@ -144,11 +144,13 @@ test('RoomStore meeting lifecycle and sprint task CRUD work end-to-end', async (
   const unmutedMeeting = store.toggleMuteParticipant(targetSpecialist.id);
   assert.equal(unmutedMeeting?.mutedIds?.includes(targetSpecialist.id), false);
 
-  // Test sequential scheduled execution pipeline (auto role order + Meeting Chat trace)
+  // Test sequential scheduled execution pipeline (auto role order + custom stepPrompts + skip/retry)
+  const firstStepId = meetingSpecialists[0].id;
   const execOut = await store.startMeetingExecution({
     allowEdits: true,
     dryRun: true,
     note: 'Implement schema, write tests, then review',
+    stepPrompts: { [firstStepId]: 'Focus strictly on index migration SQL' },
   });
   assert.equal(execOut.ok, true);
   assert.equal(execOut.steps, 3);
@@ -157,10 +159,32 @@ test('RoomStore meeting lifecycle and sprint task CRUD work end-to-end', async (
   assert.equal(execState.running, false);
   assert.equal(execState.steps.length, 3);
   assert.ok(execState.steps.every((s) => s.status === 'done'));
+  assert.equal(
+    execState.steps.find((s) => s.agentId === firstStepId)?.customPrompt,
+    'Focus strictly on index migration SQL'
+  );
+
+  // Test step-level skip & dry-run retry recovery
+  const skipOut = store.skipExecutionStep(firstStepId);
+  assert.equal(skipOut.ok, true);
+  assert.equal(
+    store.getSnapshot().meeting?.execution?.steps.find((s) => s.agentId === firstStepId)?.status,
+    'skipped'
+  );
+  const retryOut = await store.retryExecutionStep(firstStepId, { dryRun: true });
+  assert.equal(retryOut.ok, true);
+  assert.equal(
+    store.getSnapshot().meeting?.execution?.steps.find((s) => s.agentId === firstStepId)?.status,
+    'done'
+  );
   const execMsgs = (store.getSnapshot().meeting?.messages ?? []).filter(
     (m) => m.kind === 'execution'
   );
-  assert.equal(execMsgs.length, 3, 'Each scheduled agent step must post a trace update into Meeting Chat');
+  assert.equal(
+    execMsgs.length,
+    4,
+    '3 scheduled steps + 1 retried step must post traceable updates into Meeting Chat'
+  );
   assert.equal(execMsgs[0].executionStep?.index, 1);
   assert.equal(execMsgs[2].executionStep?.index, 3);
 
@@ -200,6 +224,15 @@ test('RoomStore meeting lifecycle and sprint task CRUD work end-to-end', async (
     false,
     'Dismissed resting agent should leave the office'
   );
+
+  // Dismissing all resting agents & restoring dismissed external sessions cleanly
+  const restBeforeClear = store.getAgents().filter((a) => a.zone === 'rest').length;
+  const clearedCount = store.dismissAllRestingAgents();
+  assert.equal(clearedCount, restBeforeClear);
+  assert.equal(store.getAgents().filter((a) => a.zone === 'rest').length, 0);
+  const restored = store.restoreDismissedAgents();
+  assert.equal(typeof restored, 'number');
+  assert.equal(store.getSnapshot().dismissedCount, 0);
 
   // Resume concluded meeting: must re-gather participants & preserve prior chat history
   const prevMsgCount = ended.messages.length;
