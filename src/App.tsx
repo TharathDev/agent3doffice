@@ -16,6 +16,7 @@ import {
   Palette,
   Github,
   Star,
+  AlertCircle,
 } from 'lucide-react';
 import type {
   AgentProvider,
@@ -410,12 +411,12 @@ export const App: React.FC = () => {
               title="Jump to agents asking for your attention"
               onClick={() => moveCameraToPreset('attention')}
             >
-              ??!!! {stats.waiting} Waiting
+              <AlertCircle size={13} /> {stats.waiting} Waiting
             </button>
           )}
           <button
             type="button"
-            className={`btn ${snapshot.meeting?.active ? 'btn-accent' : 'btn-primary'}`}
+            className={`btn ${snapshot.meeting?.active ? 'btn-accent' : 'btn-secondary'}`}
             onClick={() => {
               setMeetingModalOpen(true);
             }}
@@ -470,7 +471,7 @@ export const App: React.FC = () => {
             href="https://github.com/TharathDev/agent3doffice"
             target="_blank"
             rel="noopener noreferrer"
-            className="btn btn-secondary btn-github"
+            className="btn btn-ghost btn-github"
             title="Star Agent 3D Office or share feedback & suggestions on GitHub"
           >
             <Github size={14} />
@@ -652,7 +653,7 @@ export const App: React.FC = () => {
       {/* Active Meeting Floating Banner — stays until GM marks it ended */}
       {snapshot.meeting?.active && !meetingModalOpen && (
         <div className="meeting-dock">
-          <span className="dot" style={{ background: '#14b8a6' }} />
+          <span className="dot" style={{ background: 'var(--accent)' }} />
           <span className="dock-topic">{snapshot.meeting.topic}</span>
           <span className="dock-count">{snapshot.meeting.participantIds.length} seated</span>
           <button

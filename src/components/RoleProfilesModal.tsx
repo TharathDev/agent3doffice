@@ -282,7 +282,6 @@ export const RoleProfilesModal: React.FC<RoleProfilesModalProps> = ({
                       className="role-engine-select"
                       aria-label={`${p.role} AI engine`}
                       value={p.provider}
-                      style={{ borderColor: pal.primary, color: pal.primary }}
                       onChange={(e) =>
                         updateProfile(p.id, { provider: e.target.value as AgentProvider })
                       }

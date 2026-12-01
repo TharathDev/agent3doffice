@@ -8,8 +8,8 @@ import {
   FolderGit2,
   FolderOpen,
   FolderPlus,
+  Loader2,
   SlidersHorizontal,
-  Sparkles,
   X,
 } from 'lucide-react';
 import type { AgentProvider, AgentSession, ProviderCliStatus } from '../../shared/types';
@@ -260,15 +260,6 @@ export const CommandDock: React.FC<CommandDockProps> = ({
         <button
           type="button"
           className={`dock-bound-model-pill ${activeCliUnavailable ? 'is-unavailable' : ''}`}
-          style={
-            activeCliUnavailable
-              ? undefined
-              : {
-                  borderColor: activePalette.primary,
-                  background: activePalette.dark,
-                  color: activePalette.primary,
-                }
-          }
           title={
             activeCliUnavailable
               ? `${activeCli?.detail} — click to switch AI engine or run healthcheck`
@@ -440,7 +431,7 @@ export const CommandDock: React.FC<CommandDockProps> = ({
               : `Launch ${activeProfile.role} using ${activePalette.label} (${modelDisplay})`
           }
         >
-          {busy ? <Sparkles size={15} className="spin" /> : <ArrowUp size={16} />}
+          {busy ? <Loader2 size={15} className="spin" /> : <ArrowUp size={15} />}
           <span>{busy ? 'Starting…' : 'Run'}</span>
         </button>
       </form>

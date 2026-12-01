@@ -153,9 +153,9 @@ export const AgentInspector: React.FC<AgentInspectorProps> = ({
       onClick={(e) => e.stopPropagation()}
     >
       {/* Compact Conversation Header */}
-      <div className="agent-chat-head" style={{ borderLeft: `3px solid ${palette.primary}` }}>
+      <div className="agent-chat-head">
         <div className="agent-chat-identity">
-          <div className="agent-chat-avatar" style={{ background: palette.dark, color: palette.primary, borderColor: palette.primary }}>
+          <div className="agent-chat-avatar" style={{ borderColor: palette.primary }}>
             {initialsOf(agent.name)}
           </div>
           <div className="agent-chat-title-col">
@@ -205,7 +205,8 @@ export const AgentInspector: React.FC<AgentInspectorProps> = ({
                 >
                   <Pencil size={11} />
                 </button>
-                <span className="pill mini" style={{ background: palette.dark, color: palette.primary, borderColor: palette.primary }}>
+                <span className="pill mini">
+                  <span className="dot" style={{ background: palette.primary }} />
                   {palette.label}
                 </span>
                 <span className="pill mini status-pill">

@@ -104,7 +104,8 @@ export const MeetingRecordsModal: React.FC<MeetingRecordsModalProps> = ({
 
                 <div className="record-participants">
                   <Users size={12} />
-                  <span className="pill mini" style={{ color: '#eab308', borderColor: '#eab308' }}>
+                  <span className="pill mini">
+                    <span className="dot" style={{ background: '#d4a146' }} />
                     GM (Host)
                   </span>
                   {(activeRecord.participantSummary || []).map((p, idx) => {
@@ -113,8 +114,8 @@ export const MeetingRecordsModal: React.FC<MeetingRecordsModalProps> = ({
                       <span
                         key={`${p.name}-${idx}`}
                         className="pill mini"
-                        style={{ color: pal.primary, borderColor: pal.primary }}
                       >
+                        <span className="dot" style={{ background: pal.primary }} />
                         {p.name} · {p.role}
                       </span>
                     );

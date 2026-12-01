@@ -33,21 +33,21 @@ export const PROVIDER_COLORS: Record<
   { primary: string; shirt: string; dark: string; label: string }
 > = {
   claude: {
-    primary: '#e07a5f',
+    primary: '#d97757',
     shirt: '#d97757',
-    dark: '#331d16',
+    dark: '#241a17',
     label: 'Claude',
   },
   codex: {
-    primary: '#14b8a6',
-    shirt: '#17a598',
-    dark: '#132a28',
+    primary: '#3fa896',
+    shirt: '#2f9686',
+    dark: '#16211f',
     label: 'Codex',
   },
   gemini: {
-    primary: '#3b82f6',
-    shirt: '#2563eb',
-    dark: '#16233b',
+    primary: '#6b95e8',
+    shirt: '#4b79d8',
+    dark: '#181e28',
     label: 'Gemini',
   },
 };

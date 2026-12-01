@@ -1,22 +1,33 @@
 :root {
   color-scheme: dark;
-  accent-color: #14b8a6;
-  --bg: #141518;
-  --surface: #18191d;
-  --surface-panel: rgba(22, 23, 27, 0.94);
-  --surface-hover: #22242a;
-  --surface-active: #272930;
-  --border: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.16);
-  --text: #f4f4f5;
-  --text-secondary: #a1a1aa;
-  --text-muted: #71717a;
-  --accent: #14b8a6;
+  accent-color: #d97757;
+  --bg: #111112;
+  --surface: #161618;
+  --surface-panel: rgba(20, 20, 22, 0.94);
+  --surface-elevated: #1c1c1f;
+  --surface-hover: #232327;
+  --surface-active: #2b2b30;
+  --surface-inset: #121214;
+  --border: rgba(255, 255, 255, 0.085);
+  --border-input: rgba(255, 255, 255, 0.14);
+  --border-strong: rgba(255, 255, 255, 0.2);
+  --text: #f3f2ee;
+  --text-secondary: #a8a6a1;
+  --text-muted: #787671;
+  --accent: #d97757;
+  --accent-soft: #e9a087;
+  --accent-solid: #b85637;
+  --accent-solid-hover: #c96242;
+  --accent-surface: color-mix(in oklab, #d97757 14%, transparent);
+  --accent-border: color-mix(in oklab, #d97757 38%, transparent);
   --ok: #4ade80;
-  --warn: #fbbf24;
-  --err: #f87171;
-  --radius: 8px;
-  --shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+  --warn: #e5a93c;
+  --err: #e56b6f;
+  --radius: 9px;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.45), 0 12px 32px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --shadow-modal: 0 2px 6px rgba(0, 0, 0, 0.52), 0 28px 72px rgba(0, 0, 0, 0.68),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 *,
@@ -36,13 +47,19 @@ body,
   background: var(--bg);
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   -webkit-font-smoothing: antialiased;
+}
+
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
 }
 
 /* Accessible scrollbar styling with WCAG >= 3:1 thumb contrast and WebKit fallback */
 .scroller {
-  --scrollbar-thumb: #52525b;
-  --scrollbar-track: #18191d;
+  --scrollbar-thumb: #585753;
+  --scrollbar-track: #161618;
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
   scrollbar-width: thin;
 }
@@ -88,7 +105,7 @@ body,
   gap: 6px;
   border: none;
   background: rgba(18, 19, 23, 0.88);
-  border-left: 2.5px solid var(--accent, #14b8a6);
+  border-left: 2.5px solid var(--accent, #d97757);
   border-radius: 3px;
   color: #f4f4f5;
   padding: 2px 7px 2px 6px;
@@ -246,9 +263,9 @@ body,
 }
 
 .speaking-bubble {
-  background: #0f766e;
+  background: var(--accent-solid);
   color: #f0fdfa;
-  border: 1px solid #14b8a6;
+  border: 1px solid var(--accent);
   font-size: 10px;
   font-weight: 600;
   padding: 2px 7px;
@@ -265,7 +282,7 @@ body,
   padding: 7px 10px;
   border-radius: 6px;
   background: rgba(15, 118, 110, 0.14);
-  border: 1px solid rgba(20, 184, 166, 0.4);
+  border: 1px solid var(--accent-border);
   font-size: 11.5px;
   color: #99f6e4;
 }
@@ -288,7 +305,7 @@ body,
   display: inline-flex;
   padding: 2px;
   border-radius: 6px;
-  background: #121316;
+  background: var(--surface-inset);
   border: 1px solid var(--border);
   gap: 2px;
 }
@@ -315,23 +332,23 @@ body,
 
 .shared-ctx-badge {
   font-size: 10.5px;
-  color: #5eead4;
-  background: rgba(20, 184, 166, 0.12);
-  border: 1px solid rgba(20, 184, 166, 0.3);
+  color: var(--accent-soft);
+  background: var(--accent-surface);
+  border: 1px solid var(--accent-border);
   padding: 2px 7px;
   border-radius: 4px;
   font-weight: 500;
 }
 
 .seated-item.is-speaking {
-  border: 1px solid rgba(20, 184, 166, 0.55);
+  border: 1px solid var(--accent-border);
   background: rgba(15, 118, 110, 0.16);
 }
 
 .speaking-tag {
   font-style: normal;
   font-size: 10px;
-  color: #5eead4;
+  color: var(--accent-soft);
   font-weight: 500;
 }
 
@@ -430,23 +447,31 @@ body,
   flex-shrink: 0;
 }
 
-/* Disciplined Matte Buttons (zero neon gradients) */
+/* Tactile Architectural Buttons */
 .btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   height: 30px;
   padding: 0 11px;
-  border-radius: 6px;
+  border-radius: 7px;
   font-size: 12px;
   font-weight: 500;
+  letter-spacing: -0.005em;
+  font-family: inherit;
   border: 1px solid transparent;
   cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease;
+  transition: background 130ms ease, border-color 130ms ease, color 130ms ease,
+    box-shadow 130ms ease, scale 120ms ease-out;
+}
+
+.btn:active:not(:disabled) {
+  scale: 0.98;
 }
 
 .btn:disabled {
-  opacity: 0.45;
+  opacity: 0.42;
   cursor: not-allowed;
 }
 
@@ -462,45 +487,64 @@ body,
 }
 
 .btn-primary {
-  background: #f4f4f5;
-  color: #111113;
+  background: #f0eee9;
+  color: #111112;
+  border-color: rgba(255, 255, 255, 0.25);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  font-weight: 600;
 }
 
 .btn-primary:hover:not(:disabled) {
   background: #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.8);
 }
 
 .btn-accent {
-  background: #0f766e;
+  background: var(--accent-solid);
   color: #ffffff;
-  border-color: rgba(20, 184, 166, 0.5);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  font-weight: 600;
 }
 
 .btn-accent:hover:not(:disabled) {
-  background: #115e59;
+  background: var(--accent-solid-hover);
 }
 
 .btn-secondary {
+  background: var(--surface-elevated);
+  color: var(--text);
+  border-color: var(--border);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.btn-secondary:hover:not(:disabled) {
   background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+.btn-ghost {
+  background: transparent;
+  color: var(--text-secondary);
+  border-color: transparent;
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: var(--surface-elevated);
   color: var(--text);
   border-color: var(--border);
 }
 
-.btn-secondary:hover:not(:disabled) {
-  background: var(--surface-active);
-  border-color: var(--border-strong);
-}
-
 .btn-warn {
-  background: rgba(251, 191, 36, 0.14);
-  color: #fcd34d;
-  border-color: rgba(251, 191, 36, 0.35);
+  background: color-mix(in oklab, var(--warn) 14%, transparent);
+  color: #f3c669;
+  border-color: color-mix(in oklab, var(--warn) 34%, transparent);
 }
 
 .btn-danger {
-  background: rgba(248, 113, 113, 0.14);
-  color: #fca5a5;
-  border-color: rgba(248, 113, 113, 0.35);
+  background: color-mix(in oklab, var(--err) 14%, transparent);
+  color: #f29ca0;
+  border-color: color-mix(in oklab, var(--err) 34%, transparent);
 }
 
 .btn-link {
@@ -525,8 +569,14 @@ body,
   background: transparent;
   border: 1px solid var(--border);
   color: var(--text-secondary);
-  border-radius: 6px;
+  border-radius: 7px;
   cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease, scale 120ms ease-out;
+}
+
+.icon-btn:active,
+.icon-btn-sm:active {
+  scale: 0.96;
 }
 
 .icon-btn {
@@ -587,7 +637,7 @@ body,
   padding: 0 9px;
   height: 30px;
   border-radius: 6px;
-  background: #121316;
+  background: var(--surface-inset);
   border: 1px solid var(--border);
   color: var(--text-muted);
 }
@@ -607,7 +657,7 @@ body,
   gap: 2px;
   padding: 2px;
   border-radius: 6px;
-  background: #121316;
+  background: var(--surface-inset);
   border: 1px solid var(--border);
 }
 
@@ -744,15 +794,15 @@ body,
 }
 
 .roster-meet-btn.is-in {
-  background: rgba(20, 184, 166, 0.16);
-  border-color: rgba(20, 184, 166, 0.45);
-  color: #5eead4;
+  background: var(--accent-surface);
+  border-color: var(--accent-border);
+  color: var(--accent-soft);
 }
 
 .roster-footer {
   padding: 7px 10px;
   border-top: 1px solid var(--border);
-  background: #131418;
+  background: var(--surface-inset);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -826,7 +876,7 @@ body,
   height: 26px;
   padding: 0 8px;
   border-radius: 5px;
-  background: #121316;
+  background: var(--surface-inset);
   border: 1px solid var(--border-strong);
   color: var(--text);
   font-size: 13px;
@@ -873,7 +923,7 @@ body,
 .meta-card {
   padding: 10px;
   border-radius: 6px;
-  background: #131418;
+  background: var(--surface-inset);
   border: 1px solid var(--border);
   display: flex;
   flex-direction: column;
@@ -932,7 +982,7 @@ body,
 .task-callout {
   padding: 9px 10px;
   border-radius: 6px;
-  background: #131418;
+  background: var(--surface-inset);
   border: 1px solid var(--border);
   font-size: 12px;
   line-height: 1.45;
@@ -963,7 +1013,7 @@ body,
   width: 100%;
   padding: 8px 10px;
   border-radius: 6px;
-  background: #121316;
+  background: var(--surface-inset);
   border: 1px solid var(--border);
   color: var(--text);
   font-size: 12px;
@@ -1030,7 +1080,7 @@ body,
   padding: 8px;
   max-height: 150px;
   overflow: auto;
-  background: #121316;
+  background: var(--surface-inset);
   border-radius: 5px;
   white-space: pre-wrap;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -1048,7 +1098,7 @@ body,
 .activity-item {
   padding: 8px 9px;
   border-radius: 6px;
-  background: #131418;
+  background: var(--surface-inset);
   border: 1px solid var(--border);
   border-left: 2px solid #52525b;
 }
@@ -1190,7 +1240,7 @@ body,
   padding: 0 5px;
   border-radius: 4px;
   border: 1px solid var(--border);
-  background: #121316;
+  background: var(--surface-inset);
   color: var(--text-secondary);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
@@ -1214,7 +1264,7 @@ body,
   gap: 10px;
   padding: 7px 12px;
   background: var(--surface-panel);
-  border: 1px solid rgba(20, 184, 166, 0.45);
+  border: 1px solid var(--accent-border);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   font-size: 12px;
@@ -1236,13 +1286,13 @@ body,
 /* Native <dialog> Modals — following modern-web-guidance strictly */
 dialog.modal-dialog {
   padding: 0;
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
-  background: #16171b;
+  border: 1px solid var(--border-input);
+  border-radius: 12px;
+  background: var(--surface);
   color: var(--text);
   width: min(620px, calc(100vw - 32px));
   max-height: calc(100vh - 48px);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+  box-shadow: var(--shadow-modal);
   overflow: hidden;
 }
 
@@ -1273,7 +1323,7 @@ dialog.modal-dialog::backdrop {
   gap: 12px;
   padding: 14px 16px;
   border-bottom: 1px solid var(--border);
-  background: #191a1f;
+  background: var(--surface-elevated);
 }
 
 .modal-title {
@@ -1321,7 +1371,7 @@ dialog.modal-dialog::backdrop {
   text-align: left;
   padding: 10px 12px;
   border-radius: 6px;
-  background: #131418;
+  background: var(--surface-inset);
   border: 1px solid var(--border);
   color: var(--text);
   cursor: pointer;
@@ -1363,14 +1413,14 @@ dialog.modal-dialog::backdrop {
 .participant-picker {
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: #131418;
+  background: var(--surface-inset);
   overflow: hidden;
 }
 
 .role-picker-block {
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: #131418;
+  background: var(--surface-inset);
   overflow: hidden;
 }
 
@@ -1393,7 +1443,7 @@ dialog.modal-dialog::backdrop {
   gap: 8px;
   padding: 9px 10px;
   border-radius: 6px;
-  background: #18191e;
+  background: var(--surface-elevated);
   border: 1px solid var(--border);
 }
 
@@ -1421,7 +1471,7 @@ dialog.modal-dialog::backdrop {
   height: 24px;
   padding: 0 6px;
   border-radius: 4px;
-  background: #121316;
+  background: var(--surface-inset);
   border: 1px solid var(--border);
   color: var(--text-secondary);
   font-size: 11px;
@@ -1441,7 +1491,7 @@ dialog.modal-dialog::backdrop {
   height: 28px;
   padding: 0 8px;
   border-radius: 5px;
-  background: #121316;
+  background: var(--surface-inset);
   border: 1px solid var(--border);
   color: var(--text);
   font-size: 12px;
@@ -1458,7 +1508,7 @@ dialog.modal-dialog::backdrop {
   padding: 0 8px;
   border-radius: 6px;
   border: 1px solid var(--border);
-  background: #121316;
+  background: var(--surface-inset);
   color: var(--text-secondary);
   font-size: 11.5px;
   font-weight: 500;
@@ -1510,7 +1560,7 @@ dialog.modal-dialog::backdrop {
 .records-list {
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: #131418;
+  background: var(--surface-inset);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -1599,7 +1649,7 @@ dialog.modal-dialog::backdrop {
   margin: 0;
   padding: 12px;
   border-radius: 6px;
-  background: #121316;
+  background: var(--surface-inset);
   border: 1px solid var(--border);
   font-family: inherit;
   font-size: 12px;
@@ -1612,7 +1662,7 @@ dialog.modal-dialog::backdrop {
 .record-transcript-details {
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: #131418;
+  background: var(--surface-inset);
   padding: 8px 10px;
 }
 
@@ -1633,7 +1683,7 @@ dialog.modal-dialog::backdrop {
 .record-transcript-msg {
   padding: 8px 9px;
   border-radius: 5px;
-  background: #18191e;
+  background: var(--surface-elevated);
   border: 1px solid var(--border);
 }
 
@@ -1667,7 +1717,7 @@ dialog.modal-dialog::backdrop {
   align-items: center;
   justify-content: space-between;
   padding: 8px 10px;
-  background: #191a1f;
+  background: var(--surface-elevated);
   border-bottom: 1px solid var(--border);
   font-size: 12px;
   font-weight: 500;
@@ -1792,7 +1842,7 @@ dialog.modal-dialog::backdrop {
   overflow-y: auto;
   padding: 14px 16px;
   border-radius: 8px;
-  background: #121317;
+  background: var(--surface-inset);
   border: 1px solid var(--border);
   display: flex;
   flex-direction: column;
@@ -1808,7 +1858,7 @@ dialog.modal-dialog::backdrop {
 .chat-system-divider span {
   font-size: 11px;
   color: var(--text-muted);
-  background: #181a20;
+  background: var(--surface-elevated);
   border: 1px solid var(--border);
   border-radius: 999px;
   padding: 4px 12px;
@@ -1839,7 +1889,7 @@ dialog.modal-dialog::backdrop {
   gap: 11px;
   padding: 10px 12px;
   border-radius: 8px;
-  background: #181a20;
+  background: var(--surface-elevated);
   border: 1px solid var(--border);
 }
 
@@ -1872,7 +1922,7 @@ dialog.modal-dialog::backdrop {
   font-weight: 500;
   padding: 1px 6px;
   border-radius: 4px;
-  background: #242730;
+  background: var(--surface-hover);
   color: #d4d4d8;
 }
 
@@ -1884,7 +1934,7 @@ dialog.modal-dialog::backdrop {
 .claw-round-tag {
   font-size: 10px;
   color: var(--text-muted);
-  background: #121317;
+  background: var(--surface-inset);
   padding: 1px 5px;
   border-radius: 3px;
   border: 1px solid var(--border);
@@ -1948,7 +1998,7 @@ dialog.modal-dialog::backdrop {
   margin: 2px 0;
   padding: 10px 12px;
   border-radius: 6px;
-  background: #0e0f13;
+  background: var(--surface-inset);
   border: 1px solid var(--border);
   overflow-x: auto;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -1963,8 +2013,8 @@ dialog.modal-dialog::backdrop {
   margin: 0 1px;
   border-radius: 4px;
   border: none;
-  background: rgba(20, 184, 166, 0.18);
-  color: #5eead4;
+  background: var(--accent-surface);
+  color: var(--accent-soft);
   font-size: 12px;
   font-weight: 600;
   font-family: inherit;
@@ -1972,7 +2022,7 @@ dialog.modal-dialog::backdrop {
 }
 
 .mention-chip:hover {
-  background: rgba(20, 184, 166, 0.3);
+  background: var(--accent-border);
 }
 
 .mention-bar {
@@ -1991,8 +2041,8 @@ dialog.modal-dialog::backdrop {
   padding: 2px 7px;
   border-radius: 4px;
   border: 1px solid var(--border);
-  background: #181a20;
-  color: #5eead4;
+  background: var(--surface-elevated);
+  color: var(--accent-soft);
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
@@ -2000,7 +2050,7 @@ dialog.modal-dialog::backdrop {
 
 .mention-quick-btn:hover {
   background: #22252e;
-  border-color: rgba(20, 184, 166, 0.45);
+  border-color: var(--accent-border);
 }
 
 /* Live Typing Indicator Bubble */
@@ -2017,8 +2067,8 @@ dialog.modal-dialog::backdrop {
   gap: 7px;
   padding: 7px 12px;
   border-radius: 8px;
-  background: #181a20;
-  border: 1px solid rgba(20, 184, 166, 0.35);
+  background: var(--surface-elevated);
+  border: 1px solid var(--accent-border);
   font-size: 12px;
 }
 
@@ -2032,7 +2082,7 @@ dialog.modal-dialog::backdrop {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #5eead4;
+  background: var(--accent-soft);
   display: block;
   animation: dot-bounce 1.2s infinite ease-in-out;
 }
@@ -2061,7 +2111,7 @@ dialog.modal-dialog::backdrop {
 .meeting-sidebar {
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: #131418;
+  background: var(--surface-inset);
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -2140,7 +2190,7 @@ dialog.modal-dialog::backdrop {
   overflow-y: auto;
   padding: 10px;
   border-radius: 6px;
-  background: #121316;
+  background: var(--surface-inset);
   border: 1px solid var(--border);
   display: flex;
   flex-direction: column;
@@ -2151,7 +2201,7 @@ dialog.modal-dialog::backdrop {
   padding: 9px 11px;
   border-radius: 6px;
   border: 1px solid var(--border);
-  background: #18191e;
+  background: var(--surface-elevated);
 }
 
 .meeting-msg.sender-user {
@@ -2253,7 +2303,7 @@ dialog.modal-dialog::backdrop {
 .kanban-col {
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: #131418;
+  background: var(--surface-inset);
   display: flex;
   flex-direction: column;
   min-height: 320px;
@@ -2281,7 +2331,7 @@ dialog.modal-dialog::backdrop {
 .kanban-card {
   padding: 9px;
   border-radius: 6px;
-  background: #191a1f;
+  background: var(--surface-elevated);
   border: 1px solid var(--border);
   display: flex;
   flex-direction: column;
@@ -2348,7 +2398,7 @@ dialog.modal-dialog::backdrop {
   padding: 9px;
   border-radius: 6px;
   border: 1px solid var(--border);
-  background: #131418;
+  background: var(--surface-inset);
   color: var(--text-secondary);
   font-weight: 600;
   font-size: 12px;
@@ -2362,9 +2412,9 @@ dialog.modal-dialog::backdrop {
 }
 
 .provider-choice.p-codex.is-active {
-  border-color: #14b8a6;
-  background: rgba(20, 184, 166, 0.14);
-  color: #5eead4;
+  border-color: var(--accent);
+  background: var(--accent-surface);
+  color: var(--accent-soft);
 }
 
 .provider-choice.p-gemini.is-active {
@@ -2501,7 +2551,7 @@ dialog.modal-dialog::backdrop {
   padding: 11px 13px;
   border-radius: 7px;
   border: 1px solid var(--border);
-  background: #131418;
+  background: var(--surface-inset);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -2540,7 +2590,7 @@ dialog.modal-dialog::backdrop {
   padding: 11px 13px;
   border-radius: 7px;
   border: 1px solid var(--border);
-  background: #121317;
+  background: var(--surface-inset);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -2567,7 +2617,7 @@ dialog.modal-dialog::backdrop {
   border: 1px solid var(--border);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11.5px;
-  color: #5eead4;
+  color: var(--accent-soft);
   overflow-x: auto;
 }
 
@@ -2675,7 +2725,7 @@ dialog.modal-dialog::backdrop {
   padding: 6px 8px;
   border-radius: 6px;
   border: 1px solid var(--border);
-  background: #131418;
+  background: var(--surface-inset);
   color: var(--text-secondary);
   font-size: 11.5px;
   font-weight: 500;
@@ -2690,7 +2740,7 @@ dialog.modal-dialog::backdrop {
 
 .theme-preset-btn.is-active {
   border-color: var(--accent);
-  background: rgba(20, 184, 166, 0.12);
+  background: var(--accent-surface);
   color: var(--text);
 }
 
@@ -2735,7 +2785,7 @@ dialog.modal-dialog::backdrop {
   padding: 1px;
   border-radius: 5px;
   border: 1px solid var(--border-strong);
-  background: #121317;
+  background: var(--surface-inset);
   cursor: pointer;
 }
 
@@ -2747,8 +2797,8 @@ dialog.modal-dialog::backdrop {
 
 .chip.is-selected {
   border-color: var(--accent);
-  background: rgba(20, 184, 166, 0.16);
-  color: #5eead4;
+  background: var(--accent-surface);
+  color: var(--accent-soft);
 }
 
 .slider-field {
@@ -2797,7 +2847,7 @@ dialog.modal-dialog::backdrop {
 
 .swatch-dot.is-active {
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(20, 184, 166, 0.25);
+  box-shadow: 0 0 0 2px var(--accent-border);
 }
 
 .swatch-dot-row input[type='color'] {
@@ -2806,7 +2856,7 @@ dialog.modal-dialog::backdrop {
   padding: 0;
   border-radius: 4px;
   border: 1px solid var(--border-strong);
-  background: #121317;
+  background: var(--surface-inset);
   cursor: pointer;
 }
 
@@ -2814,7 +2864,7 @@ dialog.modal-dialog::backdrop {
   padding: 9px 10px;
   border-radius: 6px;
   border: 1px solid var(--border);
-  background: #131418;
+  background: var(--surface-inset);
   display: flex;
   flex-direction: column;
   gap: 9px;
@@ -2841,7 +2891,7 @@ dialog.modal-dialog::backdrop {
   padding: 0 7px;
   border-radius: 5px;
   border: 1px solid var(--border);
-  background: #121317;
+  background: var(--surface-inset);
   color: var(--text);
   font-size: 11px;
 }
@@ -2878,7 +2928,7 @@ dialog.modal-dialog::backdrop {
   overflow-x: auto;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: #101116;
+  background: var(--surface-inset);
   margin: 4px 0;
 }
 
@@ -2964,7 +3014,7 @@ dialog.modal-dialog::backdrop {
   justify-content: space-between;
   gap: 10px;
   padding: 10px 12px;
-  background: #181a20;
+  background: var(--surface-elevated);
   border-bottom: 1px solid var(--border);
 }
 
@@ -3159,8 +3209,8 @@ dialog.modal-dialog::backdrop {
   gap: 10px;
   padding: 10px 13px;
   border-radius: 9px;
-  background: #181b22;
-  border: 1px solid rgba(20, 184, 166, 0.35);
+  background: var(--surface-elevated);
+  border: 1px solid var(--accent-border);
   font-size: 12px;
   color: var(--text-secondary);
 }
@@ -3168,7 +3218,7 @@ dialog.modal-dialog::backdrop {
 .agent-thinking-card code {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11.5px;
-  color: #5eead4;
+  color: var(--accent-soft);
 }
 
 .agent-thinking-card button {
@@ -3177,7 +3227,7 @@ dialog.modal-dialog::backdrop {
 
 .agent-chat-composer {
   padding: 10px 12px 11px;
-  background: #181a20;
+  background: var(--surface-elevated);
   border-top: 1px solid var(--border);
   display: flex;
   flex-direction: column;
@@ -3191,7 +3241,7 @@ dialog.modal-dialog::backdrop {
   padding: 9px 11px;
   border-radius: 8px;
   border: 1px solid var(--border);
-  background: #101116;
+  background: var(--surface-inset);
   color: var(--text);
   font-size: 13px;
   line-height: 1.45;
@@ -3200,8 +3250,7 @@ dialog.modal-dialog::backdrop {
 }
 
 .agent-chat-composer textarea:focus {
-  outline: none;
-  border-color: var(--accent);
+    border-color: var(--accent);
 }
 
 .agent-composer-foot {
@@ -3242,7 +3291,7 @@ dialog.modal-dialog::backdrop {
 }
 
 .cam-v-btn.is-active {
-  background: #272932;
+  background: var(--surface-hover);
   color: var(--text);
 }
 
@@ -3277,7 +3326,7 @@ dialog.modal-dialog::backdrop {
 
 .cam-v-zoom-row .cam-icon-btn {
   width: 100%;
-  background: #131418;
+  background: var(--surface-inset);
   border: 1px solid var(--border);
   border-radius: 6px;
 }
@@ -3292,9 +3341,9 @@ dialog.modal-dialog::backdrop {
   width: min(660px, calc(100vw - 440px));
   min-width: 360px;
   background: var(--surface-panel);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-input);
   border-radius: 12px;
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.48);
+  box-shadow: var(--shadow);
   padding: 8px 10px 9px;
   display: flex;
   flex-direction: column;
@@ -3328,7 +3377,7 @@ dialog.modal-dialog::backdrop {
   padding: 0 8px;
   border-radius: 6px;
   border: 1px solid var(--border);
-  background: #131418;
+  background: var(--surface-inset);
   color: var(--text-secondary);
   font-size: 11px;
   font-weight: 600;
@@ -3348,7 +3397,7 @@ dialog.modal-dialog::backdrop {
   padding: 0 6px 0 7px;
   border-radius: 6px;
   border: 1px solid var(--border);
-  background: #131418;
+  background: var(--surface-inset);
   color: var(--text-muted);
   font-size: 11px;
 }
@@ -3381,7 +3430,7 @@ dialog.modal-dialog::backdrop {
   padding: 0;
   border-radius: 6px;
   border: 1px solid var(--border);
-  background: #131418;
+  background: var(--surface-inset);
   color: var(--text-secondary);
   cursor: pointer;
 }
@@ -3393,9 +3442,9 @@ dialog.modal-dialog::backdrop {
 }
 
 .dock-folder-add-btn.is-active {
-  border-color: rgba(20, 184, 166, 0.5);
-  background: rgba(20, 184, 166, 0.14);
-  color: #5eead4;
+  border-color: var(--accent-border);
+  background: var(--accent-surface);
+  color: var(--accent-soft);
 }
 
 .dock-add-folder-row {
@@ -3405,7 +3454,7 @@ dialog.modal-dialog::backdrop {
   padding: 6px 7px;
   border-radius: 8px;
   border: 1px solid var(--border);
-  background: #121317;
+  background: var(--surface-inset);
 }
 
 .dock-folder-input {
@@ -3415,14 +3464,13 @@ dialog.modal-dialog::backdrop {
   padding: 0 7px;
   border-radius: 5px;
   border: 1px solid var(--border);
-  background: #0d0e12;
+  background: var(--surface-inset);
   color: var(--text);
   font-size: 11px;
 }
 
 .dock-folder-input:focus {
-  outline: none;
-  border-color: var(--accent);
+    border-color: var(--accent);
 }
 
 .dock-create-toggle {
@@ -3447,7 +3495,7 @@ dialog.modal-dialog::backdrop {
   font-size: 10.5px;
   padding: 1px 6px;
   border-radius: 4px;
-  background: #23252d;
+  background: var(--surface-hover);
   color: var(--text-secondary);
 }
 
@@ -3466,7 +3514,7 @@ dialog.modal-dialog::backdrop {
   padding: 0 8px;
   border-radius: 5px;
   border: 1px solid var(--border);
-  background: #131418;
+  background: var(--surface-inset);
   color: var(--text-secondary);
   font-size: 11px;
   font-weight: 500;
@@ -3479,9 +3527,9 @@ dialog.modal-dialog::backdrop {
 }
 
 .dock-mini-btn.is-accent {
-  border-color: rgba(20, 184, 166, 0.4);
-  background: rgba(20, 184, 166, 0.12);
-  color: #5eead4;
+  border-color: var(--accent-border);
+  background: var(--accent-surface);
+  color: var(--accent-soft);
 }
 
 .command-dock-form {
@@ -3506,8 +3554,7 @@ dialog.modal-dialog::backdrop {
 }
 
 .command-dock-form textarea:focus {
-  outline: none;
-  border-color: var(--accent);
+    border-color: var(--accent);
 }
 
 .dock-send-btn {
@@ -3516,30 +3563,38 @@ dialog.modal-dialog::backdrop {
   justify-content: center;
   gap: 5px;
   height: 36px;
-  padding: 0 14px;
+  padding: 0 15px;
   border-radius: 8px;
-  border: none;
-  background: #f4f4f5;
-  color: #111216;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: #f0eee9;
+  color: #111112;
   font-size: 12px;
   font-weight: 600;
+  font-family: inherit;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.65);
   cursor: pointer;
   flex-shrink: 0;
+  transition: background 120ms ease, box-shadow 120ms ease, scale 120ms ease-out;
 }
 
 .dock-send-btn:hover:not(:disabled) {
   background: #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+.dock-send-btn:active:not(:disabled) {
+  scale: 0.98;
 }
 
 .dock-send-btn:disabled {
-  opacity: 0.45;
+  opacity: 0.42;
   cursor: not-allowed;
 }
 
 /* Role-First Command Dock Bound Model Badge & Role Profiles Modal */
 .dock-role-primary {
-  border-color: var(--border-strong);
-  background: #1a1c24;
+  border-color: var(--border-input);
+  background: var(--surface-elevated);
   color: var(--text);
 }
 
@@ -3556,19 +3611,30 @@ dialog.modal-dialog::backdrop {
   padding: 0 9px;
   border-radius: 6px;
   border: 1px solid var(--border);
+  background: var(--surface-inset);
+  color: var(--text-secondary);
   font-size: 11px;
+  font-family: inherit;
   cursor: pointer;
-  max-width: 240px;
+  max-width: 248px;
   overflow: hidden;
   white-space: nowrap;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.dock-bound-model-pill strong {
+  color: var(--text);
+  font-weight: 600;
 }
 
 .dock-bound-model-pill:hover {
-  filter: brightness(1.12);
+  background: var(--surface-elevated);
+  border-color: var(--border-strong);
+  color: var(--text);
 }
 
 .dock-bound-sep {
-  opacity: 0.55;
+  opacity: 0.45;
 }
 
 .dock-bound-effort {
@@ -3576,13 +3642,17 @@ dialog.modal-dialog::backdrop {
   align-items: center;
   gap: 2px;
   font-size: 10.5px;
-  opacity: 0.9;
+  color: var(--text-secondary);
 }
 
 .dock-bound-model-pill.is-unavailable {
-  border-color: rgba(248, 113, 113, 0.45);
-  background: rgba(127, 29, 29, 0.35);
-  color: #fca5a5;
+  border-color: color-mix(in oklab, var(--err) 40%, transparent);
+  background: color-mix(in oklab, var(--err) 12%, var(--surface-inset));
+  color: #f29ca0;
+}
+
+.dock-bound-model-pill.is-unavailable strong {
+  color: #f29ca0;
 }
 
 .roles-health-dot {
@@ -3612,10 +3682,10 @@ dialog.modal-dialog::backdrop {
 }
 
 .cli-health-panel {
-  padding: 9px 11px;
-  border-radius: 8px;
+  padding: 10px 12px;
+  border-radius: 9px;
   border: 1px solid var(--border);
-  background: #101217;
+  background: var(--surface-inset);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -3630,10 +3700,10 @@ dialog.modal-dialog::backdrop {
 
 .btn-ghost-sm {
   height: 26px;
-  padding: 0 9px;
+  padding: 0 10px;
   border-radius: 6px;
   border: 1px solid var(--border);
-  background: #181a22;
+  background: var(--surface-elevated);
   color: var(--text-secondary);
   font-size: 11px;
   font-weight: 500;
@@ -3641,18 +3711,23 @@ dialog.modal-dialog::backdrop {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
   cursor: pointer;
-  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease, scale 120ms ease-out;
 }
 
 .btn-ghost-sm:hover:not(:disabled) {
-  background: #232631;
+  background: var(--surface-hover);
   border-color: var(--border-strong);
   color: var(--text);
 }
 
+.btn-ghost-sm:active:not(:disabled) {
+  scale: 0.98;
+}
+
 .btn-ghost-sm:disabled {
-  opacity: 0.55;
+  opacity: 0.5;
   cursor: not-allowed;
 }
 
@@ -3666,24 +3741,25 @@ dialog.modal-dialog::backdrop {
 
 .cli-health-summary {
   font-size: 11px;
-  padding: 1px 7px;
+  padding: 1px 8px;
   border-radius: 999px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .cli-health-summary.is-ok {
-  background: rgba(34, 197, 94, 0.14);
-  color: #4ade80;
+  background: color-mix(in oklab, var(--ok) 14%, transparent);
+  color: #6ee7a0;
 }
 
 .cli-health-summary.is-warn {
-  background: rgba(245, 158, 11, 0.16);
-  color: #fbbf24;
+  background: color-mix(in oklab, var(--warn) 16%, transparent);
+  color: #f3c669;
 }
 
 .cli-health-summary.is-err {
-  background: rgba(239, 68, 68, 0.16);
-  color: #f87171;
+  background: color-mix(in oklab, var(--err) 16%, transparent);
+  color: #f29ca0;
 }
 
 .cli-health-grid {
@@ -3693,10 +3769,10 @@ dialog.modal-dialog::backdrop {
 }
 
 .cli-health-card {
-  padding: 7px 9px;
-  border-radius: 6px;
+  padding: 8px 10px;
+  border-radius: 7px;
   border: 1px solid var(--border);
-  background: #15171e;
+  background: var(--surface);
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -3704,16 +3780,16 @@ dialog.modal-dialog::backdrop {
 }
 
 .cli-health-card.is-ready {
-  border-color: rgba(34, 197, 94, 0.24);
+  border-color: var(--border);
 }
 
 .cli-health-card.is-warn {
-  border-color: rgba(245, 158, 11, 0.35);
+  border-color: color-mix(in oklab, var(--warn) 36%, transparent);
 }
 
 .cli-health-card.is-missing {
-  border-color: rgba(239, 68, 68, 0.3);
-  background: rgba(32, 18, 22, 0.65);
+  border-color: color-mix(in oklab, var(--err) 36%, transparent);
+  background: color-mix(in oklab, var(--err) 8%, var(--surface));
 }
 
 .cli-health-card-top {
@@ -3740,15 +3816,15 @@ dialog.modal-dialog::backdrop {
 }
 
 .cli-health-badge.is-ready {
-  color: #4ade80;
+  color: #6ee7a0;
 }
 
 .cli-health-badge.is-warn {
-  color: #fbbf24;
+  color: #f3c669;
 }
 
 .cli-health-badge.is-missing {
-  color: #f87171;
+  color: #f29ca0;
 }
 
 .cli-health-badge.is-checking {
@@ -3758,6 +3834,7 @@ dialog.modal-dialog::backdrop {
 .cli-health-card-meta {
   font-size: 10.5px;
   color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3776,15 +3853,20 @@ dialog.modal-dialog::backdrop {
   padding: 9px 12px;
   border-radius: 8px;
   border: 1px solid var(--border);
-  background: #13151a;
+  background: var(--surface-inset);
   display: flex;
   flex-direction: column;
   gap: 5px;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.role-profile-card:hover {
+  border-color: var(--border-input);
 }
 
 .role-profile-card.is-unavailable {
-  border-color: rgba(248, 113, 113, 0.32);
-  background: rgba(28, 18, 22, 0.72);
+  border-color: color-mix(in oklab, var(--err) 36%, transparent);
+  background: color-mix(in oklab, var(--err) 7%, var(--surface-inset));
 }
 
 .role-missing-pill {
@@ -3849,11 +3931,11 @@ dialog.modal-dialog::backdrop {
 
 .role-skill-pill {
   font-size: 10.5px;
-  padding: 2px 7px;
+  padding: 1.5px 7px;
   border-radius: 4px;
-  background: #1b1e27;
+  background: rgba(255, 255, 255, 0.03);
   border: 1px solid var(--border);
-  color: #cbd5e1;
+  color: var(--text-secondary);
 }
 
 .role-name-input {
@@ -3861,8 +3943,8 @@ dialog.modal-dialog::backdrop {
   height: 28px;
   padding: 0 8px;
   border-radius: 6px;
-  border: 1px solid var(--border);
-  background: #0e0f13;
+  border: 1px solid var(--border-input);
+  background: var(--surface);
   color: var(--text);
   font-size: 12px;
   font-weight: 600;
@@ -3871,13 +3953,21 @@ dialog.modal-dialog::backdrop {
 .role-engine-select {
   width: 114px;
   height: 28px;
-  padding: 0 7px;
+  padding: 0 8px;
   border-radius: 6px;
-  border: 1px solid var(--border);
-  background: #0e0f13;
+  border: 1px solid var(--border-input);
+  background: var(--surface-elevated);
+  color: var(--text);
   font-size: 11.5px;
-  font-weight: 600;
+  font-weight: 500;
+  font-family: inherit;
   cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.role-engine-select:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
 }
 
 .role-model-input,
@@ -3887,15 +3977,20 @@ dialog.modal-dialog::backdrop {
   height: 28px;
   padding: 0 8px;
   border-radius: 6px;
-  border: 1px solid var(--border);
-  background: #0e0f13;
+  border: 1px solid var(--border-input);
+  background: var(--surface-elevated);
   color: var(--text);
   font-size: 11.5px;
   cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.role-model-select:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
 }
 
 .role-model-select:focus {
-  outline: none;
   border-color: var(--accent);
 }
 
@@ -3937,12 +4032,12 @@ dialog.modal-dialog::backdrop {
   gap: 2px;
   padding: 2px 4px;
   border-radius: 6px;
-  border: 1px solid var(--border);
-  background: #0e0f13;
+  border: 1px solid var(--border-input);
+  background: var(--surface);
 }
 
 .effort-icon {
-  color: #f59e0b;
+  color: var(--accent);
   margin: 0 3px;
 }
 
@@ -3954,13 +4049,21 @@ dialog.modal-dialog::backdrop {
   background: transparent;
   color: var(--text-muted);
   font-size: 10.5px;
-  font-weight: 600;
+  font-weight: 500;
+  font-family: inherit;
   cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.effort-btn:hover:not(:disabled):not(.is-active) {
+  color: var(--text-secondary);
 }
 
 .effort-btn.is-active {
-  background: #252834;
+  background: var(--surface-active);
   color: var(--text);
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 .role-persona-input {
@@ -3969,7 +4072,7 @@ dialog.modal-dialog::backdrop {
   padding: 0 8px;
   border-radius: 5px;
   border: 1px solid transparent;
-  background: #0d0e12;
+  background: var(--surface-inset);
   color: var(--text-secondary);
   font-size: 11.5px;
 }
@@ -4029,5 +4132,32 @@ dialog.modal-dialog::backdrop {
     grid-template-rows: auto minmax(340px, 1fr);
     height: auto;
     overflow: visible;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .btn,
+  .dock-send-btn,
+  .dock-bound-model-pill,
+  .dock-mini-btn,
+  .role-profile-card,
+  .cli-health-card,
+  dialog.modal-dialog {
+    border: 1px solid CanvasText;
+  }
+  .btn-primary,
+  .btn-accent,
+  .dock-send-btn {
+    border: 2px solid Highlight;
   }
 }

@@ -4,7 +4,7 @@ import {
   Send,
   Play,
   LogOut,
-  Sparkles,
+  RefreshCw,
   CheckSquare,
   Eye,
   MessageSquareMore,
@@ -815,7 +815,7 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
                         )
                       }
                     >
-                      <Sparkles size={12} /> Critique &amp; Correct
+                      <RefreshCw size={12} /> Critique &amp; Correct
                     </button>
                     <button
                       type="button"
