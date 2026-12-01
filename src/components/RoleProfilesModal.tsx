@@ -1,12 +1,20 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Flame, RefreshCw, RotateCcw } from 'lucide-react';
+import React, { useEffect } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  CheckCircle2,
+  Flame,
+  RefreshCw,
+  RotateCcw,
+  XCircle,
+} from 'lucide-react';
 import type {
   AgentProvider,
+  ProviderCliStatus,
   ProviderModelCatalog,
   ProviderModelOption,
   ReasoningEffort,
 } from '../../shared/types';
-import { roomApi } from '../api/roomClient';
 import {
   DEFAULT_ROLE_PROFILES,
   FALLBACK_PROVIDER_MODELS,
@@ -18,44 +26,51 @@ import { ModalDialog } from './ModalDialog';
 interface RoleProfilesModalProps {
   open: boolean;
   profiles: RoleProfile[];
+  catalog: ProviderModelCatalog | null;
+  loadingCatalog: boolean;
+  onRefreshCatalog: (forceRefresh?: boolean) => Promise<ProviderModelCatalog | null>;
   onChange: (next: RoleProfile[]) => void;
   onClose: () => void;
   onNotify: (level: 'info' | 'success' | 'warn' | 'error', text: string) => void;
 }
 
 const EFFORT_LEVELS: ReasoningEffort[] = ['low', 'medium', 'high'];
+const ALL_PROVIDERS: AgentProvider[] = ['claude', 'codex', 'gemini'];
+
+const PROVIDER_SHORT_LABEL: Record<AgentProvider, string> = {
+  claude: 'Claude',
+  codex: 'Codex',
+  gemini: 'Gemini / Agy',
+};
+
+function isCliUsable(status?: ProviderCliStatus): boolean {
+  if (!status) return true; // before catalog loads, don't prematurely lock UI
+  return status.installed && status.runnable;
+}
 
 export const RoleProfilesModal: React.FC<RoleProfilesModalProps> = ({
   open,
   profiles,
+  catalog,
+  loadingCatalog,
+  onRefreshCatalog,
   onChange,
   onClose,
   onNotify,
 }) => {
-  const [catalog, setCatalog] = useState<ProviderModelCatalog | null>(null);
-  const [loadingModels, setLoadingModels] = useState(false);
-
-  const loadModels = useCallback(async (forceRefresh = false) => {
-    setLoadingModels(true);
-    try {
-      const data = await roomApi.getProviderModels(forceRefresh);
-      setCatalog(data);
-    } catch {
-      // Keep fallback models if bridge is offline
-    } finally {
-      setLoadingModels(false);
-    }
-  }, []);
-
   useEffect(() => {
-    if (open && !catalog) {
-      void loadModels(false);
+    if (open && !catalog && !loadingCatalog) {
+      void onRefreshCatalog(false);
     }
-  }, [open, catalog, loadModels]);
+  }, [open, catalog, loadingCatalog, onRefreshCatalog]);
 
   const getModelsForProvider = (provider: AgentProvider): ProviderModelOption[] => {
-    const live = catalog?.[provider];
-    return live && live.length > 0 ? live : FALLBACK_PROVIDER_MODELS[provider];
+    if (catalog) {
+      const cli = catalog.cliStatus?.[provider];
+      if (cli && (!cli.installed || !cli.runnable)) return [];
+      return catalog[provider] || [];
+    }
+    return FALLBACK_PROVIDER_MODELS[provider];
   };
 
   const updateProfile = (
@@ -76,40 +91,190 @@ export const RoleProfilesModal: React.FC<RoleProfilesModalProps> = ({
   };
 
   const handleReset = () => {
-    onChange(DEFAULT_ROLE_PROFILES);
-    onNotify('info', 'Reset role model & effort preferences to defaults.');
+    const firstUsable = ALL_PROVIDERS.find((prov) => isCliUsable(catalog?.cliStatus?.[prov]));
+    const nextProfiles = DEFAULT_ROLE_PROFILES.map((base) => {
+      if (!catalog || isCliUsable(catalog.cliStatus?.[base.provider])) {
+        return base;
+      }
+      if (!firstUsable) return base;
+      const fallbackModels = getModelsForProvider(firstUsable);
+      return {
+        ...base,
+        provider: firstUsable,
+        model: fallbackModels[0]?.id || '',
+      };
+    });
+    onChange(nextProfiles);
+    onNotify('info', 'Reset role model & effort preferences to installed defaults.');
   };
 
-  const handleRefreshCatalog = async () => {
-    await loadModels(true);
-    onNotify('success', 'Refreshed live models from local Claude, Codex, and Agy CLIs.');
+  const handleRunHealthcheck = async () => {
+    const fresh = await onRefreshCatalog(true);
+    if (!fresh) {
+      onNotify('error', 'Could not reach local bridge to run CLI healthcheck.');
+      return;
+    }
+    const statuses = ALL_PROVIDERS.map((p) => fresh.cliStatus[p]);
+    const ready = statuses.filter((s) => s.ready);
+    const missing = statuses.filter((s) => !s.installed || !s.runnable);
+    const needsAuth = statuses.filter((s) => s.status === 'needs_auth');
+
+    if (ready.length === ALL_PROVIDERS.length) {
+      onNotify(
+        'success',
+        `CLI Healthcheck passed: all ${ready.length}/${ALL_PROVIDERS.length} agents (Claude, Codex, Agy) are installed & ready.`
+      );
+    } else if (ready.length > 0) {
+      const notes = [
+        missing.length > 0 ? `${missing.map((s) => s.label).join(', ')} not installed` : '',
+        needsAuth.length > 0 ? `${needsAuth.map((s) => s.label).join(', ')} need login` : '',
+      ]
+        .filter(Boolean)
+        .join('; ');
+      onNotify('warn', `CLI Healthcheck: ${ready.length}/${ALL_PROVIDERS.length} ready (${notes}).`);
+    } else {
+      onNotify(
+        'error',
+        'CLI Healthcheck: no ready AI CLI agents detected on this PC. Install Claude, Codex, or Agy.'
+      );
+    }
   };
+
+  const readyCount = catalog
+    ? ALL_PROVIDERS.filter((p) => catalog.cliStatus?.[p]?.ready).length
+    : null;
 
   return (
     <ModalDialog
       open={open}
       wide
-      title="Development Roles & Model Preferences"
-      subtitle="Built-in role introductions and skills — models are synced directly from your installed Claude, Codex, and Agy CLIs"
+      title="Development Roles & CLI Healthcheck"
+      subtitle="Built-in role introductions & skills — only installed local CLI clients and verified models can be assigned"
       onClose={onClose}
     >
       <div className="role-profiles-body">
-        {/* 5 Built-In Dev Roles with Fixed Intros/Skills + Verified Provider Model & Effort Selectors */}
+        {/* Local CLI Agent Healthcheck Strip */}
+        <div className="cli-health-panel" aria-label="Local CLI Agents Healthcheck">
+          <div className="cli-health-header">
+            <div className="cli-health-title">
+              <Activity size={13} />
+              <strong>Local CLI Healthcheck</strong>
+              {readyCount !== null && (
+                <span
+                  className={`cli-health-summary ${
+                    readyCount === ALL_PROVIDERS.length
+                      ? 'is-ok'
+                      : readyCount > 0
+                        ? 'is-warn'
+                        : 'is-err'
+                  }`}
+                >
+                  {readyCount}/{ALL_PROVIDERS.length} ready to run
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              className="btn-ghost-sm"
+              disabled={loadingCatalog}
+              onClick={() => void handleRunHealthcheck()}
+              title="Verify all local CLI binaries (--version), auth readiness, and refresh models"
+            >
+              <RefreshCw size={12} className={loadingCatalog ? 'spin' : ''} />
+              {loadingCatalog ? 'Checking…' : 'Run Healthcheck'}
+            </button>
+          </div>
+
+          <div className="cli-health-grid">
+            {ALL_PROVIDERS.map((prov) => {
+              const pal = PROVIDER_COLORS[prov];
+              const st = catalog?.cliStatus?.[prov];
+              const stateClass = !st
+                ? 'is-checking'
+                : st.status === 'ready'
+                  ? 'is-ready'
+                  : st.status === 'needs_auth'
+                    ? 'is-warn'
+                    : 'is-missing';
+              const modelCount = catalog ? catalog[prov].length : 0;
+              const tooltip = st
+                ? `${st.detail}${st.binaryPath ? `\nPath: ${st.binaryPath}` : `\n${st.installHint}`}`
+                : 'Checking local CLI installation…';
+
+              return (
+                <div
+                  key={prov}
+                  className={`cli-health-card ${stateClass}`}
+                  title={tooltip}
+                  data-provider={prov}
+                  data-status={st?.status || 'checking'}
+                >
+                  <div className="cli-health-card-top">
+                    <span className="cli-health-name">
+                      <span className="dot" style={{ background: pal.primary }} />
+                      <strong>{st?.label || PROVIDER_SHORT_LABEL[prov]}</strong>
+                    </span>
+                    <span className={`cli-health-badge ${stateClass}`}>
+                      {!st ? (
+                        'Checking…'
+                      ) : st.status === 'ready' ? (
+                        <>
+                          <CheckCircle2 size={11} /> Ready
+                        </>
+                      ) : st.status === 'needs_auth' ? (
+                        <>
+                          <AlertTriangle size={11} /> Needs Login
+                        </>
+                      ) : st.status === 'broken' ? (
+                        <>
+                          <XCircle size={11} /> Error
+                        </>
+                      ) : (
+                        <>
+                          <XCircle size={11} /> Not Installed
+                        </>
+                      )}
+                    </span>
+                  </div>
+                  <div className="cli-health-card-meta mono">
+                    {!st
+                      ? 'Probing local CLI…'
+                      : st.installed && st.runnable
+                        ? `${st.version || 'installed'} · ${modelCount} models`
+                        : st.installHint}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 5 Built-In Dev Roles with Fixed Intros/Skills + Installed-Only Provider & Verified Model Selectors */}
         <div className="role-profile-list scroller">
           {profiles.map((p) => {
             const pal = PROVIDER_COLORS[p.provider];
+            const cli = catalog?.cliStatus?.[p.provider];
+            const providerUsable = isCliUsable(cli);
             const options = getModelsForProvider(p.provider);
             const selectedMeta = options.find((m) => m.id === p.model);
-            const hasUnknownModel = Boolean(p.model && !selectedMeta);
-            const effortSupported = selectedMeta ? selectedMeta.supportsEffort : true;
+            const hasUnknownModel = Boolean(providerUsable && p.model && !selectedMeta);
+            const effortSupported = providerUsable && (selectedMeta ? selectedMeta.supportsEffort : true);
 
             return (
-              <div key={p.id} className="role-profile-card">
+              <div
+                key={p.id}
+                className={`role-profile-card ${!providerUsable ? 'is-unavailable' : ''}`}
+              >
                 <div className="role-profile-top">
                   <div className="role-title-badge">
                     <span className="dot" style={{ background: pal.primary }} />
                     <strong>{p.role}</strong>
                     <span className="role-sub-label">{p.shortLabel}</span>
+                    {!providerUsable && (
+                      <span className="role-missing-pill">
+                        <XCircle size={10} /> CLI not installed
+                      </span>
+                    )}
                   </div>
 
                   <div className="role-config-controls">
@@ -122,26 +287,50 @@ export const RoleProfilesModal: React.FC<RoleProfilesModalProps> = ({
                         updateProfile(p.id, { provider: e.target.value as AgentProvider })
                       }
                     >
-                      <option value="claude">Claude</option>
-                      <option value="codex">Codex</option>
-                      <option value="gemini">Gemini / Agy</option>
+                      {ALL_PROVIDERS.map((prov) => {
+                        const provCli = catalog?.cliStatus?.[prov];
+                        const usable = isCliUsable(provCli);
+                        const suffix = !usable
+                          ? provCli?.status === 'broken'
+                            ? ' (Error)'
+                            : ' (Not installed)'
+                          : '';
+                        return (
+                          <option key={prov} value={prov} disabled={!usable}>
+                            {PROVIDER_SHORT_LABEL[prov]}
+                            {suffix}
+                          </option>
+                        );
+                      })}
                     </select>
 
                     <select
                       className="role-model-select mono"
                       aria-label={`${p.role} model`}
-                      value={p.model}
+                      value={providerUsable ? p.model : ''}
+                      disabled={!providerUsable}
+                      title={
+                        providerUsable
+                          ? 'Select verified model from installed provider CLI'
+                          : `${PROVIDER_SHORT_LABEL[p.provider]} CLI is not installed on this PC — switch AI engine`
+                      }
                       onChange={(e) => updateProfile(p.id, { model: e.target.value })}
                     >
-                      <option value="">CLI Default</option>
-                      {hasUnknownModel && (
-                        <option value={p.model}>{p.model} (custom)</option>
+                      {!providerUsable ? (
+                        <option value="">Unavailable — CLI not installed</option>
+                      ) : (
+                        <>
+                          <option value="">CLI Default</option>
+                          {hasUnknownModel && (
+                            <option value={p.model}>{p.model} (custom)</option>
+                          )}
+                          {options.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.label === m.id ? m.id : `${m.label} (${m.id})`}
+                            </option>
+                          ))}
+                        </>
                       )}
-                      {options.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.label === m.id ? m.id : `${m.label} (${m.id})`}
-                        </option>
-                      ))}
                     </select>
 
                     <div
@@ -149,9 +338,11 @@ export const RoleProfilesModal: React.FC<RoleProfilesModalProps> = ({
                       role="group"
                       aria-label={`${p.role} reasoning effort`}
                       title={
-                        effortSupported
-                          ? 'Reasoning effort passed to the provider CLI'
-                          : 'This model uses fixed effort'
+                        !providerUsable
+                          ? `${PROVIDER_SHORT_LABEL[p.provider]} CLI not installed`
+                          : effortSupported
+                            ? 'Reasoning effort passed to the provider CLI'
+                            : 'This model uses fixed effort'
                       }
                     >
                       <Flame size={12} className="effort-icon" />
@@ -188,19 +379,9 @@ export const RoleProfilesModal: React.FC<RoleProfilesModalProps> = ({
 
         <div className="modal-footer role-modal-footer">
           <div className="role-catalog-meta">
-            <button
-              type="button"
-              className="btn-ghost-sm"
-              disabled={loadingModels}
-              onClick={() => void handleRefreshCatalog()}
-              title="Re-scan installed Claude, Codex, and Agy CLIs for available models"
-            >
-              <RefreshCw size={12} className={loadingModels ? 'spin' : ''} />
-              {loadingModels ? 'Syncing…' : 'Sync Models'}
-            </button>
             {catalog && (
               <span className="role-catalog-counts">
-                Live CLI models: Claude {catalog.claude.length} · Codex {catalog.codex.length} · Agy{' '}
+                Verified models: Claude {catalog.claude.length} · Codex {catalog.codex.length} · Agy{' '}
                 {catalog.gemini.length}
               </span>
             )}

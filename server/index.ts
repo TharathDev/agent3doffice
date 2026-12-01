@@ -20,7 +20,7 @@ import {
   isAuthorizedBridgeRequest,
   parseBridgeCliArgs,
 } from './bridgeAuth.js';
-import { discoverProviderModels } from './discovery/modelCatalog.js';
+import { checkAllProvidersHealth, discoverProviderModels } from './discovery/modelCatalog.js';
 import { MeetingAlreadyActiveError, RoomStore } from './scrum/roomStore.js';
 
 const cli = parseBridgeCliArgs(process.argv.slice(2), process.env);
@@ -176,6 +176,19 @@ app.get('/api/providers/models', async (req, res) => {
     res.status(500).json({
       ok: false,
       detail: err instanceof Error ? err.message : 'Failed to discover provider models',
+    });
+  }
+});
+
+app.get('/api/providers/health', async (req, res) => {
+  const forceRefresh = req.query.refresh !== '0' && req.query.refresh !== 'false';
+  try {
+    const report = await checkAllProvidersHealth(forceRefresh);
+    res.json(report);
+  } catch (err) {
+    res.status(500).json({
+      ok: false,
+      detail: err instanceof Error ? err.message : 'Failed to run CLI healthcheck',
     });
   }
 });

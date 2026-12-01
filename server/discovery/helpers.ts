@@ -67,12 +67,49 @@ export function safeIso(value: string | number | Date | null | undefined): strin
 
 export function resolveExecutable(candidates: string[]): string | null {
   for (const c of candidates) {
+    if (!c) continue;
     const full = expandHome(c);
     try {
+      const stat = fs.statSync(full);
+      if (!stat.isFile()) continue;
       fs.accessSync(full, fs.constants.X_OK);
       return full;
     } catch {
       // continue
+    }
+  }
+  return null;
+}
+
+/**
+ * Resolve a CLI command by checking explicit candidate paths first, then scanning PATH.
+ * Returns null if the command is genuinely not installed on this machine.
+ */
+export function resolveExecutableOnPath(
+  commandName: string,
+  extraCandidates: string[] = []
+): string | null {
+  const direct = resolveExecutable(extraCandidates);
+  if (direct) return direct;
+
+  const pathEnv = process.env.PATH || '';
+  const dirs = pathEnv.split(path.delimiter).filter(Boolean);
+  const exts =
+    process.platform === 'win32'
+      ? (process.env.PATHEXT || '.EXE;.CMD;.BAT;.COM').split(';').filter(Boolean)
+      : [''];
+
+  for (const dir of dirs) {
+    for (const ext of exts) {
+      const candidate = path.join(dir, `${commandName}${ext}`);
+      try {
+        const stat = fs.statSync(candidate);
+        if (!stat.isFile()) continue;
+        fs.accessSync(candidate, fs.constants.X_OK);
+        return candidate;
+      } catch {
+        // continue
+      }
     }
   }
   return null;

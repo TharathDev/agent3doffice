@@ -3,12 +3,13 @@ import os from 'node:os';
 import path from 'node:path';
 import type {
   AgentProvider,
+  ProviderCliStatus,
+  ProviderHealthReport,
   ProviderModelCatalog,
   ProviderModelOption,
   ReasoningEffort,
 } from '../../shared/types.js';
-import { execFileAsync } from './helpers.js';
-import { getAgyBin } from './geminiAdapter.js';
+import { execFileAsync, resolveExecutableOnPath } from './helpers.js';
 
 const CACHE_TTL_MS = 60_000;
 let cachedCatalog: { data: ProviderModelCatalog; at: number } | null = null;
@@ -35,11 +36,205 @@ const FALLBACK_MODELS: Record<AgentProvider, ProviderModelOption[]> = {
   ],
 };
 
+const PROVIDER_META: Record<
+  AgentProvider,
+  {
+    label: string;
+    command: string;
+    candidates: () => string[];
+    installHint: string;
+  }
+> = {
+  claude: {
+    label: 'Claude Code',
+    command: 'claude',
+    candidates: () => [
+      process.env.CLAUDE_BIN || '',
+      '~/.local/bin/claude',
+      '/usr/local/bin/claude',
+      '/opt/homebrew/bin/claude',
+    ],
+    installHint: 'Install Claude Code CLI: npm i -g @anthropic-ai/claude-code',
+  },
+  codex: {
+    label: 'Codex CLI',
+    command: 'codex',
+    candidates: () => [
+      process.env.CODEX_BIN || '',
+      '~/.local/bin/codex',
+      '/usr/local/bin/codex',
+      '/opt/homebrew/bin/codex',
+      '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex',
+    ],
+    installHint: 'Install OpenAI Codex CLI: npm i -g @openai/codex',
+  },
+  gemini: {
+    label: 'Gemini / Agy',
+    command: 'agy',
+    candidates: () => [
+      process.env.AGY_BIN || '',
+      '~/.gemini/bin/agy',
+      '~/.gemini/antigravity/bin/agy',
+      '/usr/local/bin/agy',
+      '/opt/homebrew/bin/agy',
+    ],
+    installHint: 'Install Antigravity CLI (agy) via Antigravity IDE',
+  },
+};
+
+function cleanVersionLine(raw: string): string {
+  const firstLine = raw
+    // eslint-disable-next-line no-control-regex
+    .replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .find(Boolean);
+  return firstLine ? firstLine.slice(0, 64) : 'installed';
+}
+
+function hasLocalAuth(provider: AgentProvider, agyModelsCount = 0): boolean {
+  const home = os.homedir();
+  if (provider === 'claude') {
+    const claudeHome = process.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
+    return Boolean(
+      process.env.ANTHROPIC_API_KEY ||
+        fs.existsSync(path.join(claudeHome, '.claude.json')) ||
+        fs.existsSync(path.join(claudeHome, 'settings.json')) ||
+        fs.existsSync(path.join(home, '.claude.json'))
+    );
+  }
+  if (provider === 'codex') {
+    const codexHome = process.env.CODEX_HOME || path.join(home, '.codex');
+    return Boolean(
+      process.env.OPENAI_API_KEY ||
+        fs.existsSync(path.join(codexHome, 'auth.json')) ||
+        fs.existsSync(path.join(codexHome, 'config.toml'))
+    );
+  }
+  const agyDir =
+    process.env.ANTIGRAVITY_APP_DATA_DIR || path.join(home, '.gemini', 'antigravity');
+  return Boolean(
+    agyModelsCount > 0 ||
+      process.env.GEMINI_API_KEY ||
+      fs.existsSync(agyDir) ||
+      fs.existsSync(path.join(home, '.gemini', 'antigravity-cli'))
+  );
+}
+
+/**
+ * Pure health evaluator for a single provider CLI given its resolved binary path
+ * and `--version` execution result (also directly unit-testable).
+ */
+export function evaluateProviderCliHealth(params: {
+  provider: AgentProvider;
+  binaryPath: string | null;
+  versionOk: boolean;
+  versionOutput?: string;
+  versionError?: string;
+  authenticated: boolean;
+}): ProviderCliStatus {
+  const meta = PROVIDER_META[params.provider];
+  if (!params.binaryPath) {
+    return {
+      provider: params.provider,
+      label: meta.label,
+      installed: false,
+      runnable: false,
+      ready: false,
+      binaryPath: null,
+      version: null,
+      status: 'not_installed',
+      detail: `${meta.command} CLI not found on this machine`,
+      installHint: meta.installHint,
+    };
+  }
+  if (!params.versionOk) {
+    return {
+      provider: params.provider,
+      label: meta.label,
+      installed: true,
+      runnable: false,
+      ready: false,
+      binaryPath: params.binaryPath,
+      version: null,
+      status: 'broken',
+      detail: params.versionError
+        ? `CLI failed healthcheck: ${params.versionError.slice(0, 120)}`
+        : `${meta.command} binary exists but failed --version`,
+      installHint: meta.installHint,
+    };
+  }
+  const version = cleanVersionLine(params.versionOutput || '');
+  if (!params.authenticated) {
+    return {
+      provider: params.provider,
+      label: meta.label,
+      installed: true,
+      runnable: true,
+      ready: false,
+      binaryPath: params.binaryPath,
+      version,
+      status: 'needs_auth',
+      detail: `Installed (${version}) — sign in via "${meta.command}" to enable runs`,
+      installHint: meta.installHint,
+    };
+  }
+  return {
+    provider: params.provider,
+    label: meta.label,
+    installed: true,
+    runnable: true,
+    ready: true,
+    binaryPath: params.binaryPath,
+    version,
+    status: 'ready',
+    detail: `Installed & runnable (${version})`,
+    installHint: meta.installHint,
+  };
+}
+
+async function probeProviderCli(provider: AgentProvider): Promise<ProviderCliStatus> {
+  const meta = PROVIDER_META[provider];
+  const binaryPath = resolveExecutableOnPath(meta.command, meta.candidates());
+  if (!binaryPath) {
+    return evaluateProviderCliHealth({
+      provider,
+      binaryPath: null,
+      versionOk: false,
+      authenticated: false,
+    });
+  }
+  try {
+    const out = await execFileAsync(binaryPath, ['--version'], {
+      timeout: 4500,
+      encoding: 'utf8',
+    });
+    const text =
+      (typeof out.stdout === 'string' ? out.stdout : String(out.stdout || '')) ||
+      (typeof out.stderr === 'string' ? out.stderr : String(out.stderr || ''));
+    return evaluateProviderCliHealth({
+      provider,
+      binaryPath,
+      versionOk: true,
+      versionOutput: text,
+      authenticated: hasLocalAuth(provider),
+    });
+  } catch (err) {
+    return evaluateProviderCliHealth({
+      provider,
+      binaryPath,
+      versionOk: false,
+      versionError: err instanceof Error ? err.message : String(err),
+      authenticated: false,
+    });
+  }
+}
+
 function discoverClaudeModels(): { models: ProviderModelOption[]; source: string } {
   const catalogDir = path.join(os.homedir(), '.claude', 'cache', 'model-catalog');
   try {
     if (!fs.existsSync(catalogDir)) {
-      return { models: FALLBACK_MODELS.claude, source: 'fallback (cache not found)' };
+      return { models: FALLBACK_MODELS.claude, source: 'Claude default aliases' };
     }
     const files = fs
       .readdirSync(catalogDir)
@@ -51,7 +246,7 @@ function discoverClaudeModels(): { models: ProviderModelOption[]; source: string
       .sort((a, b) => b.mtime - a.mtime);
 
     if (files.length === 0) {
-      return { models: FALLBACK_MODELS.claude, source: 'fallback (no cc catalog)' };
+      return { models: FALLBACK_MODELS.claude, source: 'Claude default aliases' };
     }
 
     const parsed = JSON.parse(fs.readFileSync(files[0].full, 'utf8')) as {
@@ -88,11 +283,11 @@ function discoverClaudeModels(): { models: ProviderModelOption[]; source: string
 
     const combined = [...main, ...more];
     if (combined.length === 0) {
-      return { models: FALLBACK_MODELS.claude, source: 'fallback (empty catalog)' };
+      return { models: FALLBACK_MODELS.claude, source: 'Claude default aliases' };
     }
     return { models: combined, source: 'Claude Code live catalog' };
   } catch {
-    return { models: FALLBACK_MODELS.claude, source: 'fallback (read error)' };
+    return { models: FALLBACK_MODELS.claude, source: 'Claude default aliases' };
   }
 }
 
@@ -101,7 +296,7 @@ function discoverCodexModels(): { models: ProviderModelOption[]; source: string 
   const cachePath = path.join(codexHome, 'models_cache.json');
   try {
     if (!fs.existsSync(cachePath)) {
-      return { models: FALLBACK_MODELS.codex, source: 'fallback (cache not found)' };
+      return { models: FALLBACK_MODELS.codex, source: 'Codex default catalog' };
     }
     const parsed = JSON.parse(fs.readFileSync(cachePath, 'utf8')) as
       | Array<Record<string, unknown>>
@@ -129,11 +324,11 @@ function discoverCodexModels(): { models: ProviderModelOption[]; source: string 
     }
 
     if (list.length === 0) {
-      return { models: FALLBACK_MODELS.codex, source: 'fallback (empty cache)' };
+      return { models: FALLBACK_MODELS.codex, source: 'Codex default catalog' };
     }
     return { models: list, source: 'Codex CLI live catalog' };
   } catch {
-    return { models: FALLBACK_MODELS.codex, source: 'fallback (read error)' };
+    return { models: FALLBACK_MODELS.codex, source: 'Codex default catalog' };
   }
 }
 
@@ -201,11 +396,9 @@ export function resolveAgyModelArgs(
   if (!rawModel) {
     return requestedEffort ? ['--effort', requestedEffort] : [];
   }
-  // Orchestrator models reject --effort completely
   if (/^gemini-pro-orchestrator/i.test(rawModel)) {
     return ['--model', rawModel];
   }
-  // Effort-suffixed models conflict with --effort; strip suffix when an explicit effort is chosen
   if (EFFORT_SUFFIX_RE.test(rawModel)) {
     if (requestedEffort) {
       return ['--model', rawModel.replace(EFFORT_SUFFIX_RE, ''), '--effort', requestedEffort];
@@ -217,24 +410,22 @@ export function resolveAgyModelArgs(
     : ['--model', rawModel];
 }
 
-async function discoverAgyModels(): Promise<{ models: ProviderModelOption[]; source: string }> {
-  const bin = getAgyBin();
-  if (!bin) {
-    return { models: FALLBACK_MODELS.gemini, source: 'fallback (agy CLI not found)' };
-  }
+async function discoverAgyModels(
+  binaryPath: string
+): Promise<{ models: ProviderModelOption[]; source: string }> {
   try {
-    const out = await execFileAsync(bin, ['models'], { timeout: 10_000, encoding: 'utf8' });
+    const out = await execFileAsync(binaryPath, ['models'], { timeout: 10_000, encoding: 'utf8' });
     const stdout = typeof out.stdout === 'string' ? out.stdout : String(out.stdout || '');
     if (!stdout) {
-      return { models: FALLBACK_MODELS.gemini, source: 'fallback (agy models unavailable)' };
+      return { models: FALLBACK_MODELS.gemini, source: 'agy default catalog' };
     }
     const parsed = parseAgyModelsOutput(stdout);
     if (parsed.length === 0) {
-      return { models: FALLBACK_MODELS.gemini, source: 'fallback (empty agy list)' };
+      return { models: FALLBACK_MODELS.gemini, source: 'agy default catalog' };
     }
     return { models: parsed, source: 'Antigravity (agy) live CLI' };
   } catch {
-    return { models: FALLBACK_MODELS.gemini, source: 'fallback (agy error)' };
+    return { models: FALLBACK_MODELS.gemini, source: 'agy default catalog' };
   }
 }
 
@@ -243,14 +434,47 @@ export async function discoverProviderModels(forceRefresh = false): Promise<Prov
     return cachedCatalog.data;
   }
 
-  const claude = discoverClaudeModels();
-  const codex = discoverCodexModels();
-  const gemini = await discoverAgyModels();
+  const [claudeCli, codexCli, geminiCli] = await Promise.all([
+    probeProviderCli('claude'),
+    probeProviderCli('codex'),
+    probeProviderCli('gemini'),
+  ]);
+
+  const claude =
+    claudeCli.installed && claudeCli.runnable
+      ? discoverClaudeModels()
+      : { models: [], source: claudeCli.detail };
+
+  const codex =
+    codexCli.installed && codexCli.runnable
+      ? discoverCodexModels()
+      : { models: [], source: codexCli.detail };
+
+  const gemini =
+    geminiCli.installed && geminiCli.runnable && geminiCli.binaryPath
+      ? await discoverAgyModels(geminiCli.binaryPath)
+      : { models: [], source: geminiCli.detail };
+
+  // Upgrade agy auth readiness if `agy models` succeeded cleanly
+  const finalGeminiCli: ProviderCliStatus =
+    geminiCli.installed && geminiCli.runnable && gemini.models.length > 0 && !geminiCli.ready
+      ? {
+          ...geminiCli,
+          ready: true,
+          status: 'ready',
+          detail: `Installed & runnable (${geminiCli.version || 'agy'})`,
+        }
+      : geminiCli;
 
   const data: ProviderModelCatalog = {
     claude: claude.models,
     codex: codex.models,
     gemini: gemini.models,
+    cliStatus: {
+      claude: claudeCli,
+      codex: codexCli,
+      gemini: finalGeminiCli,
+    },
     sources: {
       claude: claude.source,
       codex: codex.source,
@@ -261,4 +485,21 @@ export async function discoverProviderModels(forceRefresh = false): Promise<Prov
 
   cachedCatalog = { data, at: Date.now() };
   return data;
+}
+
+export async function checkAllProvidersHealth(forceRefresh = true): Promise<ProviderHealthReport> {
+  const catalog = await discoverProviderModels(forceRefresh);
+  const providers = catalog.cliStatus;
+  const list = Object.values(providers);
+  const readyCount = list.filter((p) => p.ready).length;
+  const installedCount = list.filter((p) => p.installed && p.runnable).length;
+  return {
+    ok: readyCount > 0,
+    allReady: readyCount === list.length,
+    readyCount,
+    installedCount,
+    totalCount: list.length,
+    providers,
+    checkedAt: catalog.refreshedAt,
+  };
 }

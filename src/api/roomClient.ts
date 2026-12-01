@@ -5,6 +5,7 @@ import type {
   MeetingMode,
   MeetingRoleSpec,
   MeetingSession,
+  ProviderHealthReport,
   ProviderModelCatalog,
   RoomSnapshot,
   ServerWsEvent,
@@ -233,6 +234,10 @@ export const roomApi = {
   getProviderModels: (forceRefresh = false) =>
     jsonFetch<ProviderModelCatalog>(
       `/api/providers/models${forceRefresh ? '?refresh=1' : ''}`
+    ),
+  getProviderHealth: (forceRefresh = true) =>
+    jsonFetch<ProviderHealthReport>(
+      `/api/providers/health${forceRefresh ? '?refresh=1' : '?refresh=0'}`
     ),
   ensureFolder: (folderPath: string, createIfMissing = false) =>
     jsonFetch<{ ok: boolean; path: string; created: boolean }>('/api/system/ensure-folder', {

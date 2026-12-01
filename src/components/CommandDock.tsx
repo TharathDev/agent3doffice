@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowUp,
   Briefcase,
   Check,
@@ -11,7 +12,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import type { AgentSession } from '../../shared/types';
+import type { AgentProvider, AgentSession, ProviderCliStatus } from '../../shared/types';
 import {
   buildRolePersonaPrompt,
   formatRoleModelLabel,
@@ -22,6 +23,7 @@ import { roomApi } from '../api/roomClient';
 
 interface CommandDockProps {
   roleProfiles: RoleProfile[];
+  cliStatus?: Record<AgentProvider, ProviderCliStatus>;
   hasRightDrawer?: boolean;
   defaultCwd: string;
   recentWorkspaces: string[];
@@ -63,6 +65,7 @@ function shortRepoLabel(cwd: string): string {
 
 export const CommandDock: React.FC<CommandDockProps> = ({
   roleProfiles,
+  cliStatus,
   hasRightDrawer = false,
   defaultCwd,
   recentWorkspaces,
@@ -207,9 +210,28 @@ export const CommandDock: React.FC<CommandDockProps> = ({
   };
 
   const activePalette = PROVIDER_COLORS[activeProfile.provider];
+  const activeCli = cliStatus?.[activeProfile.provider];
+  const activeCliUnavailable = Boolean(activeCli && (!activeCli.installed || !activeCli.runnable));
   const modelDisplay = formatRoleModelLabel(activeProfile);
   const effortDisplay =
     activeProfile.effort[0].toUpperCase() + activeProfile.effort.slice(1);
+
+  const cliReadyCount = cliStatus
+    ? (['claude', 'codex', 'gemini'] as AgentProvider[]).filter((p) => cliStatus[p]?.ready).length
+    : null;
+  const cliHealthTone =
+    cliReadyCount === null
+      ? ''
+      : cliReadyCount === 3
+        ? 'is-ok'
+        : cliReadyCount > 0
+          ? 'is-warn'
+          : 'is-err';
+  const cliHealthTitle = cliStatus
+    ? `CLI Health: ${cliReadyCount}/3 ready (${(['claude', 'codex', 'gemini'] as AgentProvider[])
+        .map((p) => `${cliStatus[p].label}: ${cliStatus[p].status.replace('_', ' ')}`)
+        .join(' · ')}) — click to configure roles or run healthcheck`
+    : 'Configure Roles, AI engines, models, and run CLI healthcheck';
 
   return (
     <section
@@ -237,34 +259,57 @@ export const CommandDock: React.FC<CommandDockProps> = ({
         {/* Auto-Bound AI Engine + Exact Model + Effort Badge (click to customize role mapping) */}
         <button
           type="button"
-          className="dock-bound-model-pill"
-          style={{
-            borderColor: activePalette.primary,
-            background: activePalette.dark,
-            color: activePalette.primary,
-          }}
-          title={`${activeProfile.role} runs on ${activePalette.label} (${modelDisplay}, ${effortDisplay} effort) — click to edit role models`}
+          className={`dock-bound-model-pill ${activeCliUnavailable ? 'is-unavailable' : ''}`}
+          style={
+            activeCliUnavailable
+              ? undefined
+              : {
+                  borderColor: activePalette.primary,
+                  background: activePalette.dark,
+                  color: activePalette.primary,
+                }
+          }
+          title={
+            activeCliUnavailable
+              ? `${activeCli?.detail} — click to switch AI engine or run healthcheck`
+              : `${activeProfile.role} runs on ${activePalette.label} (${modelDisplay}, ${effortDisplay} effort) — click to edit role models`
+          }
           onClick={onOpenRoleSetup}
         >
-          <span className="dot" style={{ background: activePalette.primary }} />
-          <strong>{activePalette.label}</strong>
-          <span className="dock-bound-sep">·</span>
-          <span className="mono">{modelDisplay}</span>
-          <span className="dock-bound-sep">·</span>
-          <span className="dock-bound-effort">
-            <Flame size={10} />
-            {effortDisplay}
-          </span>
+          {activeCliUnavailable ? (
+            <>
+              <AlertTriangle size={11} />
+              <strong>{activePalette.label}</strong>
+              <span className="dock-bound-sep">·</span>
+              <span>Not installed</span>
+            </>
+          ) : (
+            <>
+              <span className="dot" style={{ background: activePalette.primary }} />
+              <strong>{activePalette.label}</strong>
+              <span className="dock-bound-sep">·</span>
+              <span className="mono">{modelDisplay}</span>
+              <span className="dock-bound-sep">·</span>
+              <span className="dock-bound-effort">
+                <Flame size={10} />
+                {effortDisplay}
+              </span>
+            </>
+          )}
         </button>
 
-        {/* Configure Role-Model Mappings */}
+        {/* Configure Role-Model Mappings & CLI Healthcheck */}
         <button
           type="button"
           className="dock-mini-btn"
-          title="Configure Roles, AI engines, models, and effort"
+          title={cliHealthTitle}
           onClick={onOpenRoleSetup}
         >
-          <SlidersHorizontal size={12} /> Roles
+          <SlidersHorizontal size={12} />
+          <span>Roles</span>
+          {cliReadyCount !== null && (
+            <span className={`roles-health-dot ${cliHealthTone}`} aria-label={`${cliReadyCount} of 3 CLIs ready`} />
+          )}
         </button>
 
         {/* Folder Picker + Quick Add New Folder */}
@@ -378,14 +423,22 @@ export const CommandDock: React.FC<CommandDockProps> = ({
               void handleSubmit(e);
             }
           }}
-          placeholder={`Ask ${activeProfile.role} (${activePalette.label} · ${modelDisplay}) to start a task in ${shortRepoLabel(cwd || defaultCwd)}…`}
-          disabled={busy}
+          placeholder={
+            activeCliUnavailable
+              ? `${activePalette.label} CLI is not installed on this PC — click Roles to switch AI engine…`
+              : `Ask ${activeProfile.role} (${activePalette.label} · ${modelDisplay}) to start a task in ${shortRepoLabel(cwd || defaultCwd)}…`
+          }
+          disabled={busy || activeCliUnavailable}
         />
         <button
           type="submit"
           className="dock-send-btn"
-          disabled={busy || !prompt.trim()}
-          title={`Launch ${activeProfile.role} using ${activePalette.label} (${modelDisplay})`}
+          disabled={busy || activeCliUnavailable || !prompt.trim()}
+          title={
+            activeCliUnavailable
+              ? `${activePalette.label} CLI is not installed on this PC`
+              : `Launch ${activeProfile.role} using ${activePalette.label} (${modelDisplay})`
+          }
         >
           {busy ? <Sparkles size={15} className="spin" /> : <ArrowUp size={16} />}
           <span>{busy ? 'Starting…' : 'Run'}</span>

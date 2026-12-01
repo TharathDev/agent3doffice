@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  checkAllProvidersHealth,
   discoverProviderModels,
+  evaluateProviderCliHealth,
   parseAgyModelsOutput,
   resolveAgyModelArgs,
 } from '../../dist-server/server/discovery/modelCatalog.js';
+import { resolveExecutableOnPath } from '../../dist-server/server/discovery/helpers.js';
 
 test('parseAgyModelsOutput strips ANSI spinner noise and collapses effort-suffixed variants', () => {
   const sample = [
@@ -51,10 +54,73 @@ test('resolveAgyModelArgs prevents conflicting effort flags and unsupported orch
   ]);
 });
 
-test('discoverProviderModels returns verified non-empty catalogs for Claude, Codex, and Gemini', async () => {
+test('evaluateProviderCliHealth accurately classifies ready, needs_auth, broken, and not_installed', () => {
+  const missing = evaluateProviderCliHealth({
+    provider: 'codex',
+    binaryPath: null,
+    versionOk: false,
+    authenticated: false,
+  });
+  assert.equal(missing.installed, false);
+  assert.equal(missing.runnable, false);
+  assert.equal(missing.ready, false);
+  assert.equal(missing.status, 'not_installed');
+
+  const broken = evaluateProviderCliHealth({
+    provider: 'claude',
+    binaryPath: '/usr/local/bin/claude',
+    versionOk: false,
+    versionError: 'spawn EACCES',
+    authenticated: false,
+  });
+  assert.equal(broken.installed, true);
+  assert.equal(broken.runnable, false);
+  assert.equal(broken.status, 'broken');
+
+  const needsAuth = evaluateProviderCliHealth({
+    provider: 'codex',
+    binaryPath: '/usr/local/bin/codex',
+    versionOk: true,
+    versionOutput: 'codex-cli 0.172.0\n',
+    authenticated: false,
+  });
+  assert.equal(needsAuth.installed, true);
+  assert.equal(needsAuth.runnable, true);
+  assert.equal(needsAuth.ready, false);
+  assert.equal(needsAuth.status, 'needs_auth');
+  assert.equal(needsAuth.version, 'codex-cli 0.172.0');
+
+  const ready = evaluateProviderCliHealth({
+    provider: 'gemini',
+    binaryPath: '/Users/test/.gemini/bin/agy',
+    versionOk: true,
+    versionOutput: '1.5.20\n',
+    authenticated: true,
+  });
+  assert.equal(ready.ready, true);
+  assert.equal(ready.status, 'ready');
+  assert.equal(ready.version, '1.5.20');
+});
+
+test('resolveExecutableOnPath returns null for genuinely missing binaries', () => {
+  const missing = resolveExecutableOnPath('definitely-not-installed-agent-cli-xyz', [
+    '/nonexistent/path/definitely-not-installed-agent-cli-xyz',
+  ]);
+  assert.equal(missing, null);
+});
+
+test('discoverProviderModels and checkAllProvidersHealth return live CLI health & models', async () => {
   const catalog = await discoverProviderModels(true);
   assert.ok(catalog.claude.length > 0, 'Claude models should be non-empty');
   assert.ok(catalog.codex.length > 0, 'Codex models should be non-empty');
   assert.ok(catalog.gemini.length > 0, 'Gemini / Agy models should be non-empty');
-  assert.ok(catalog.refreshedAt, 'refreshedAt timestamp should be populated');
+  assert.equal(catalog.cliStatus.claude.ready, true);
+  assert.equal(catalog.cliStatus.codex.ready, true);
+  assert.equal(catalog.cliStatus.gemini.ready, true);
+
+  const health = await checkAllProvidersHealth(false);
+  assert.equal(health.ok, true);
+  assert.equal(health.allReady, true);
+  assert.equal(health.readyCount, 3);
+  assert.equal(health.totalCount, 3);
 });

@@ -17,7 +17,12 @@ import {
   Github,
   Star,
 } from 'lucide-react';
-import type { AgentProvider, AgentSession, RoomSnapshot } from '../shared/types';
+import type {
+  AgentProvider,
+  AgentSession,
+  ProviderModelCatalog,
+  RoomSnapshot,
+} from '../shared/types';
 import {
   connectRoomSocket,
   isHostedRemoteOrigin,
@@ -94,6 +99,8 @@ export const App: React.FC = () => {
   const [chatExpanded, setChatExpanded] = useState(false);
   const [roomTheme, setRoomTheme] = useState<RoomThemeConfig>(() => loadRoomTheme());
   const [roleProfiles, setRoleProfiles] = useState<RoleProfile[]>(() => loadRoleProfiles());
+  const [providerCatalog, setProviderCatalog] = useState<ProviderModelCatalog | null>(null);
+  const [loadingCatalog, setLoadingCatalog] = useState(false);
   const [doorOpenUntil, setDoorOpenUntil] = useState<number>(0);
   const [enteringAgentIds, setEnteringAgentIds] = useState<Set<string>>(() => new Set());
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -124,6 +131,19 @@ export const App: React.FC = () => {
     });
   }, []);
 
+  const handleRefreshProviderCatalog = useCallback(async (forceRefresh = true) => {
+    setLoadingCatalog(true);
+    try {
+      const cat = await roomApi.getProviderModels(forceRefresh);
+      setProviderCatalog(cat);
+      return cat;
+    } catch {
+      return null;
+    } finally {
+      setLoadingCatalog(false);
+    }
+  }, []);
+
   useEffect(() => {
     roomApi
       .getHealth()
@@ -140,6 +160,8 @@ export const App: React.FC = () => {
       .then((snap) => setSnapshot(snap))
       .catch(() => {});
 
+    void handleRefreshProviderCatalog(false);
+
     const disconnect = connectRoomSocket(
       (ev) => {
         if (ev.type === 'snapshot') {
@@ -151,7 +173,7 @@ export const App: React.FC = () => {
       (state) => setConnectionState(state)
     );
     return disconnect;
-  }, [notify, bridgeVersion]);
+  }, [notify, bridgeVersion, handleRefreshProviderCatalog]);
 
   const filteredAgents = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -647,6 +669,7 @@ export const App: React.FC = () => {
       {!selectedAgent && (
         <CommandDock
           roleProfiles={roleProfiles}
+          cliStatus={providerCatalog?.cliStatus}
           hasRightDrawer={customizerOpen}
           defaultCwd={defaultCwd}
           recentWorkspaces={recentWorkspaces}
@@ -798,6 +821,9 @@ export const App: React.FC = () => {
       <RoleProfilesModal
         open={roleSetupOpen}
         profiles={roleProfiles}
+        catalog={providerCatalog}
+        loadingCatalog={loadingCatalog}
+        onRefreshCatalog={handleRefreshProviderCatalog}
         onChange={handleRoleProfilesChange}
         onClose={() => setRoleSetupOpen(false)}
         onNotify={notify}

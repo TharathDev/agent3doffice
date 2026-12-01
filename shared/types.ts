@@ -203,10 +203,36 @@ export interface ProviderModelOption {
   section?: 'main' | 'more';
 }
 
+export type ProviderCliHealthState = 'ready' | 'needs_auth' | 'broken' | 'not_installed';
+
+export interface ProviderCliStatus {
+  provider: AgentProvider;
+  label: string;
+  installed: boolean;
+  runnable: boolean;
+  ready: boolean;
+  binaryPath: string | null;
+  version: string | null;
+  status: ProviderCliHealthState;
+  detail: string;
+  installHint: string;
+}
+
+export interface ProviderHealthReport {
+  ok: boolean;
+  allReady: boolean;
+  readyCount: number;
+  installedCount: number;
+  totalCount: number;
+  providers: Record<AgentProvider, ProviderCliStatus>;
+  checkedAt: string;
+}
+
 export interface ProviderModelCatalog {
   claude: ProviderModelOption[];
   codex: ProviderModelOption[];
   gemini: ProviderModelOption[];
+  cliStatus: Record<AgentProvider, ProviderCliStatus>;
   sources: Record<AgentProvider, string>;
   refreshedAt: string;
 }
