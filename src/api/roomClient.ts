@@ -335,6 +335,7 @@ export const roomApi = {
     }),
   startMeetingExecution: (payload?: {
     agentOrder?: string[];
+    stepPrompts?: Record<string, string>;
     note?: string;
     allowEdits?: boolean;
     dryRun?: boolean;
@@ -351,6 +352,22 @@ export const roomApi = {
     jsonFetch<{ ok: boolean; stopped: boolean }>('/api/meeting/execute/stop', {
       method: 'POST',
     }),
+  retryExecutionStep: (
+    agentId: string,
+    payload?: { customPrompt?: string; allowEdits?: boolean; dryRun?: boolean }
+  ) =>
+    jsonFetch<{ ok: boolean; detail: string }>(
+      `/api/meeting/execute/step/${encodeURIComponent(agentId)}/retry`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload || {}),
+      }
+    ),
+  skipExecutionStep: (agentId: string) =>
+    jsonFetch<{ ok: boolean; detail: string }>(
+      `/api/meeting/execute/step/${encodeURIComponent(agentId)}/skip`,
+      { method: 'POST' }
+    ),
   getConclusionDraft: () =>
     jsonFetch<{ ok: boolean; draft: string; plannedActions?: MeetingPlannedAction[] }>(
       '/api/meeting/conclusion-draft'

@@ -1328,6 +1328,7 @@ export class RoomStore {
     allSteps: MeetingExecutionStep[];
     completedReports: Array<{ order: number; name: string; role: string; status: string; output: string }>;
     gmNote?: string;
+    customStepPrompt?: string;
     allowEdits: boolean;
   }): string {
     if (!this.meeting) return '';
@@ -1383,6 +1384,9 @@ export class RoomStore {
       `Meeting Topic: ${this.meeting.topic}`,
       this.meeting.agenda ? `Context: ${this.meeting.agenda}` : '',
       params.gmNote ? `GM Execution Note: ${params.gmNote}` : '',
+      params.customStepPrompt
+        ? `Specific Action Assigned to @${params.target.name}: ${params.customStepPrompt}`
+        : '',
       `You are @${params.target.name} (${params.assignedRole}).`,
       `Execution Mode: ${
         params.allowEdits
@@ -1417,6 +1421,7 @@ export class RoomStore {
    */
   async startMeetingExecution(params?: {
     agentOrder?: string[];
+    stepPrompts?: Record<string, string>;
     note?: string;
     allowEdits?: boolean;
     dryRun?: boolean;
@@ -1467,6 +1472,7 @@ export class RoomStore {
     const now = new Date().toISOString();
     const steps: MeetingExecutionStep[] = orderedIds.map((id, idx) => {
       const a = allAgents.find((x) => x.id === id)!;
+      const customPrompt = params?.stepPrompts?.[a.id]?.trim() || undefined;
       return {
         agentId: a.id,
         agentName: a.name,
@@ -1474,6 +1480,7 @@ export class RoomStore {
         provider: a.provider,
         order: idx + 1,
         status: 'queued',
+        customPrompt,
       };
     });
 
@@ -1619,6 +1626,7 @@ export class RoomStore {
             allSteps: steps,
             completedReports,
             gmNote: params?.note?.trim(),
+            customStepPrompt: step.customPrompt,
             allowEdits,
           });
 
@@ -1765,6 +1773,187 @@ export class RoomStore {
       this.emitSnapshot();
     }
     return true;
+  }
+
+  skipExecutionStep(agentId: string): { ok: boolean; detail: string } {
+    if (!this.meeting?.active || !this.meeting.execution) {
+      throw new Error('No active meeting execution schedule found.');
+    }
+    if (this.meeting.execution.running) {
+      throw new Error('Stop the currently running schedule before skipping a step.');
+    }
+    const step = this.meeting.execution.steps.find((s) => s.agentId === agentId);
+    if (!step) {
+      throw new Error('Execution step not found.');
+    }
+    step.status = 'skipped';
+    step.completedAt = new Date().toISOString();
+    const msg: MeetingMessage = {
+      id: crypto.randomUUID(),
+      timestamp: step.completedAt,
+      senderId: 'system',
+      senderName: 'Execution Scheduler',
+      content: `Skipped Step ${step.order}/${this.meeting.execution.steps.length} (${step.agentName} · ${step.role}) by GM.`,
+      deliveryStatus: 'local',
+    };
+    this.meeting.messages.push(msg);
+    this.emitMeetingMessage(msg);
+    this.saveState();
+    this.emitSnapshot();
+    return { ok: true, detail: `Skipped Step ${step.order} (${step.agentName}).` };
+  }
+
+  async retryExecutionStep(
+    agentId: string,
+    opts?: { customPrompt?: string; allowEdits?: boolean; dryRun?: boolean }
+  ): Promise<{ ok: boolean; detail: string }> {
+    if (!this.meeting?.active || !this.meeting.execution) {
+      throw new Error('No active meeting execution schedule found.');
+    }
+    if (this.meeting.execution.running) {
+      throw new Error('Wait for the active execution step to finish before retrying.');
+    }
+    const exec = this.meeting.execution;
+    const stepIdx = exec.steps.findIndex((s) => s.agentId === agentId);
+    if (stepIdx < 0) {
+      throw new Error('Execution step not found.');
+    }
+    const step = exec.steps[stepIdx];
+    const agent = this.getAgents().find((a) => a.id === agentId);
+    if (!agent) {
+      throw new Error(`Agent ${step.agentName} is no longer available in the office.`);
+    }
+
+    const allowEdits = opts?.allowEdits ?? exec.allowEdits;
+    const dryRun = Boolean(opts?.dryRun);
+    if (opts?.customPrompt !== undefined) {
+      step.customPrompt = opts.customPrompt.trim() || undefined;
+    }
+
+    if (dryRun) {
+      step.status = 'done';
+      step.completedAt = new Date().toISOString();
+      step.summary = `Dry-run retry for Step ${step.order} (${step.agentName} · ${step.role}).`;
+      const msg: MeetingMessage = {
+        id: crypto.randomUUID(),
+        timestamp: step.completedAt,
+        senderId: step.agentId,
+        senderName: step.agentName,
+        provider: step.provider,
+        role: step.role,
+        content: `[Dry-run retry] ${step.summary}`,
+        kind: 'execution',
+        executionStep: { index: step.order, total: exec.steps.length, status: 'done' },
+        deliveryStatus: 'dry_run',
+      };
+      this.meeting.messages.push(msg);
+      this.emitMeetingMessage(msg);
+      this.saveState();
+      this.emitSnapshot();
+      return { ok: true, detail: `Dry-run retried Step ${step.order} (${step.agentName}).` };
+    }
+
+    const meetingId = this.meeting.id;
+    const abortController = new AbortController();
+    this.executionAbort = abortController;
+    exec.running = true;
+    exec.currentStepIndex = stepIdx;
+    step.status = 'running';
+    step.startedAt = new Date().toISOString();
+    this.postExecutionRestIds.delete(agent.id);
+    this.scheduledDeskAgentIds.add(agent.id);
+    this.executingAgentId = agent.id;
+    this.meeting.activeSpeakerId = agent.id;
+    this.addPendingReply(agent, `retrying step ${step.order}/${exec.steps.length} at desk`);
+    this.emitSnapshot();
+
+    const completedReports = exec.steps
+      .slice(0, stepIdx)
+      .filter((s) => s.status === 'done' && s.summary)
+      .map((s) => ({
+        order: s.order,
+        name: s.agentName,
+        role: s.role,
+        status: s.status,
+        output: s.summary || '',
+      }));
+
+    void (async () => {
+      try {
+        const composedPrompt = this.buildExecutionStepPrompt({
+          target: agent,
+          assignedRole: step.role,
+          stepIndex: stepIdx,
+          totalSteps: exec.steps.length,
+          allSteps: exec.steps,
+          completedReports,
+          customStepPrompt: step.customPrompt,
+          allowEdits,
+        });
+
+        let res: DispatchResult;
+        if (agent.isManaged) {
+          res = await this.pool.sendMessageAndWait(agent.id, composedPrompt, {
+            timeoutMs: 150_000,
+            signal: abortController.signal,
+            allowEdits,
+          });
+        } else {
+          res = await this.dispatchMessage({
+            agentId: agent.id,
+            message: composedPrompt,
+            expectReply: true,
+            waitSeconds: 150,
+          });
+        }
+
+        this.removePendingReply(agent.id);
+        this.executingAgentId = null;
+
+        if (!abortController.signal.aborted && this.meeting && this.meeting.id === meetingId) {
+          const replyText = (res.reply || '').trim();
+          const succeeded = Boolean(res.ok && (replyText || res.status === 'replied'));
+          step.status = succeeded ? 'done' : 'failed';
+          step.completedAt = new Date().toISOString();
+          const finalBody = replyText
+            ? replyText
+            : succeeded
+              ? `Retry completed Step ${step.order}/${exec.steps.length}.`
+              : `Retry failed for Step ${step.order}/${exec.steps.length}: ${res.detail || res.status}`;
+          step.summary = truncate(finalBody, 240);
+          const traceMsg: MeetingMessage = {
+            id: crypto.randomUUID(),
+            timestamp: step.completedAt,
+            senderId: agent.id,
+            senderName: agent.name,
+            provider: agent.provider,
+            role: step.role,
+            content: finalBody,
+            kind: 'execution',
+            executionStep: { index: step.order, total: exec.steps.length, status: step.status },
+            deliveryStatus: res.status,
+            detail: res.detail,
+          };
+          this.meeting.messages.push(traceMsg);
+          this.emitMeetingMessage(traceMsg);
+        }
+      } finally {
+        this.executingAgentId = null;
+        this.scheduledDeskAgentIds.delete(agent.id);
+        this.postExecutionRestIds.add(agent.id);
+        if (this.meeting && this.meeting.id === meetingId && this.meeting.execution) {
+          this.meeting.execution.running = false;
+          this.meeting.execution.currentStepIndex = -1;
+          this.meeting.activeSpeakerId = null;
+          this.meeting.pendingReplies = [];
+          this.saveState();
+          this.emitSnapshot();
+        }
+        this.executionAbort = null;
+      }
+    })();
+
+    return { ok: true, detail: `Retrying Step ${step.order} (${step.agentName}) at desk.` };
   }
 
   generateMeetingPlannedActions(): MeetingPlannedAction[] {

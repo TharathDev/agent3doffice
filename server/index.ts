@@ -415,6 +415,7 @@ app.post('/api/meeting/roundtable/stop', (_req, res) => {
 app.post('/api/meeting/execute', async (req, res) => {
   const body = req.body as {
     agentOrder?: string[];
+    stepPrompts?: Record<string, string>;
     note?: string;
     allowEdits?: boolean;
     dryRun?: boolean;
@@ -423,6 +424,8 @@ app.post('/api/meeting/execute', async (req, res) => {
   try {
     const out = await store.startMeetingExecution({
       agentOrder: Array.isArray(body.agentOrder) ? body.agentOrder : undefined,
+      stepPrompts:
+        body.stepPrompts && typeof body.stepPrompts === 'object' ? body.stepPrompts : undefined,
       note: body.note,
       allowEdits: body.allowEdits,
       dryRun: Boolean(body.dryRun),
@@ -440,6 +443,39 @@ app.post('/api/meeting/execute', async (req, res) => {
 app.post('/api/meeting/execute/stop', (_req, res) => {
   const stopped = store.stopMeetingExecution();
   res.json({ ok: true, stopped });
+});
+
+app.post('/api/meeting/execute/step/:agentId/retry', async (req, res) => {
+  const body = (req.body || {}) as {
+    customPrompt?: string;
+    allowEdits?: boolean;
+    dryRun?: boolean;
+  };
+  try {
+    const out = await store.retryExecutionStep(decodeURIComponent(req.params.agentId), {
+      customPrompt: body.customPrompt,
+      allowEdits: body.allowEdits,
+      dryRun: Boolean(body.dryRun),
+    });
+    res.json(out);
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      detail: err instanceof Error ? err.message : 'Failed to retry execution step',
+    });
+  }
+});
+
+app.post('/api/meeting/execute/step/:agentId/skip', (req, res) => {
+  try {
+    const out = store.skipExecutionStep(decodeURIComponent(req.params.agentId));
+    res.json(out);
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      detail: err instanceof Error ? err.message : 'Failed to skip execution step',
+    });
+  }
 });
 
 app.post('/api/meeting/end', (req, res) => {

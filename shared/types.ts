@@ -117,6 +117,7 @@ export interface MeetingExecutionStep {
   provider: AgentProvider;
   order: number;
   status: ExecutionStepStatus;
+  customPrompt?: string;
   startedAt?: string;
   completedAt?: string;
   summary?: string;

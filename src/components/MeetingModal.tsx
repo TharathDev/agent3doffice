@@ -180,7 +180,9 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
   const [scheduleExcluded, setScheduleExcluded] = useState<Set<string>>(() => new Set());
   const [scheduleAllowEdits, setScheduleAllowEdits] = useState(true);
   const [scheduleNote, setScheduleNote] = useState('');
+  const [stepPrompts, setStepPrompts] = useState<Record<string, string>>({});
   const [startingSchedule, setStartingSchedule] = useState(false);
+  const [retryingStepId, setRetryingStepId] = useState<string | null>(null);
   const feedEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -191,6 +193,7 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
       setScheduleOrder([]);
       setScheduleExcluded(new Set());
       setScheduleNote('');
+      setStepPrompts({});
     }
   }, [meeting?.active]);
 
@@ -448,6 +451,31 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
     onNotify('info', 'Scheduled execution stopped.');
   };
 
+  const handleRetryStep = async (agentId: string) => {
+    setRetryingStepId(agentId);
+    try {
+      const res = await roomApi.retryExecutionStep(agentId, {
+        customPrompt: stepPrompts[agentId]?.trim() || undefined,
+        allowEdits: scheduleAllowEdits,
+        dryRun,
+      });
+      onNotify(res.ok ? 'success' : 'warn', res.detail);
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Failed to retry step');
+    } finally {
+      setRetryingStepId(null);
+    }
+  };
+
+  const handleSkipStep = async (agentId: string) => {
+    try {
+      const res = await roomApi.skipExecutionStep(agentId);
+      onNotify('info', res.detail);
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Failed to skip step');
+    }
+  };
+
   const handleOpenEndFlow = async () => {
     setConfirmingEnd(true);
     setScheduleOpen(false);
@@ -478,6 +506,7 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
     try {
       const res = await roomApi.startMeetingExecution({
         agentOrder: activeOrder,
+        stepPrompts,
         note: conclusionDraft.trim() || undefined,
         allowEdits: scheduleAllowEdits,
         dryRun,
@@ -944,6 +973,18 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
                               <p className={`review-plan-summary ${!plan.hasSpoken ? 'is-muted' : ''}`}>
                                 {plan.summary}
                               </p>
+                              {!excluded && (
+                                <input
+                                  type="text"
+                                  className="review-step-prompt-input"
+                                  value={stepPrompts[aid] ?? ''}
+                                  onChange={(e) =>
+                                    setStepPrompts((prev) => ({ ...prev, [aid]: e.target.value }))
+                                  }
+                                  placeholder={`Optional custom instruction for ${plan.agentName} (overrides or refines their step)…`}
+                                  aria-label={`Custom step instruction for ${plan.agentName}`}
+                                />
+                              )}
                             </div>
                           );
                         })}
@@ -1016,23 +1057,58 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
                 {meeting.execution && meeting.execution.steps.length > 0 && (
                   <div className="exec-strip" aria-label="Scheduled execution progress">
                     <div className="exec-strip-steps">
-                      {meeting.execution.steps.map((step) => (
-                        <span
-                          key={step.agentId}
-                          className={`exec-step-pill is-${step.status}`}
-                          title={step.summary || `${step.order}. ${step.agentName} (${step.role}) — ${step.status}`}
-                        >
-                          {step.status === 'running' ? (
-                            <Loader2 size={11} className="spin" />
-                          ) : step.status === 'done' ? (
-                            <Check size={11} />
-                          ) : (
-                            <span className="exec-step-num">{step.order}</span>
-                          )}
-                          <strong>{step.agentName}</strong>
-                          <span className="exec-step-role">{step.role}</span>
-                        </span>
-                      ))}
+                      {meeting.execution.steps.map((step) => {
+                        const canRecover =
+                          !meeting.execution?.running &&
+                          (step.status === 'failed' || step.status === 'skipped');
+                        return (
+                          <span
+                            key={step.agentId}
+                            className={`exec-step-pill is-${step.status}`}
+                            title={
+                              step.summary ||
+                              `${step.order}. ${step.agentName} (${step.role}) — ${step.status}`
+                            }
+                          >
+                            {step.status === 'running' ? (
+                              <Loader2 size={11} className="spin" />
+                            ) : step.status === 'done' ? (
+                              <Check size={11} />
+                            ) : (
+                              <span className="exec-step-num">{step.order}</span>
+                            )}
+                            <strong>{step.agentName}</strong>
+                            <span className="exec-step-role">{step.role}</span>
+                            {canRecover && (
+                              <span className="exec-step-actions">
+                                <button
+                                  type="button"
+                                  className="exec-mini-action"
+                                  title={`Retry Step ${step.order} (${step.agentName})`}
+                                  disabled={retryingStepId === step.agentId}
+                                  onClick={() => void handleRetryStep(step.agentId)}
+                                >
+                                  <RefreshCw
+                                    size={10}
+                                    className={retryingStepId === step.agentId ? 'spin' : undefined}
+                                  />
+                                  Retry
+                                </button>
+                                {step.status === 'failed' && (
+                                  <button
+                                    type="button"
+                                    className="exec-mini-action"
+                                    title={`Mark Step ${step.order} (${step.agentName}) skipped`}
+                                    onClick={() => void handleSkipStep(step.agentId)}
+                                  >
+                                    Skip
+                                  </button>
+                                )}
+                              </span>
+                            )}
+                          </span>
+                        );
+                      })}
                     </div>
                     {meeting.execution.running && (
                       <button
