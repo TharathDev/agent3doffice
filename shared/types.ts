@@ -65,6 +65,7 @@ export interface MeetingRoleSpec {
   provider: AgentProvider;
   model?: string;
   effort?: ReasoningEffort;
+  persona?: string;
   name?: string;
 }
 

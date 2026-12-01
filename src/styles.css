@@ -1539,12 +1539,55 @@ dialog.modal-dialog::backdrop {
   background: #202229;
 }
 
+.role-tile.is-cli-missing {
+  opacity: 0.65;
+  border-style: dashed;
+}
+
+.role-tile-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
 .role-tile-check {
   display: flex;
   align-items: center;
   gap: 7px;
   font-size: 12.5px;
   cursor: pointer;
+}
+
+.role-tile-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-left: 20px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.role-tile-effort {
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-secondary);
+  text-transform: capitalize;
+  font-size: 10px;
+}
+
+.role-tile-warn {
+  color: #f87171;
+  font-weight: 500;
+}
+
+.picker-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .role-tile-controls {

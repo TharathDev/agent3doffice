@@ -1009,8 +1009,11 @@ export const App: React.FC = () => {
         open={meetingModalOpen}
         agents={snapshot.agents}
         meeting={snapshot.meeting}
+        roleProfiles={roleProfiles}
+        cliStatus={providerCatalog?.cliStatus}
         defaultCwd={defaultCwd}
         recentWorkspaces={recentWorkspaces}
+        onOpenRoleSetup={() => setRoleSetupOpen(true)}
         onClose={() => setMeetingModalOpen(false)}
         onFocusMeetingRoom={() => moveCameraToPreset('meeting')}
         onFocusDesks={() => moveCameraToPreset('desks')}

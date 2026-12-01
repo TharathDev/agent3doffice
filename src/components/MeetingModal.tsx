@@ -21,6 +21,7 @@ import {
   ArrowUp,
   ArrowDown,
   Loader2,
+  SlidersHorizontal,
 } from 'lucide-react';
 import type {
   AgentProvider,
@@ -29,7 +30,10 @@ import type {
   MeetingPlannedAction,
   MeetingRoleSpec,
   MeetingSession,
+  ProviderCliStatus,
+  ReasoningEffort,
 } from '../../shared/types';
+import type { RoleProfile } from '../config/roleProfiles';
 import { PROVIDER_COLORS } from '../scene/roomLayout';
 import { roomApi } from '../api/roomClient';
 import { ModalDialog } from './ModalDialog';
@@ -68,8 +72,11 @@ interface MeetingModalProps {
   open: boolean;
   agents: AgentSession[];
   meeting: MeetingSession | null;
+  roleProfiles?: RoleProfile[];
+  cliStatus?: Record<AgentProvider, ProviderCliStatus>;
   defaultCwd: string;
   recentWorkspaces: string[];
+  onOpenRoleSetup?: () => void;
   onClose: () => void;
   onFocusMeetingRoom: () => void;
   onFocusDesks?: () => void;
@@ -80,18 +87,46 @@ interface RolePresetItem {
   id: string;
   role: string;
   provider: AgentProvider;
+  model?: string;
+  effort?: ReasoningEffort;
+  persona?: string;
   selected: boolean;
   custom?: boolean;
 }
 
 const DEFAULT_ROLE_PRESETS: RolePresetItem[] = [
-  { id: 'lead', role: 'Tech Lead', provider: 'gemini', selected: true },
-  { id: 'backend', role: 'Backend', provider: 'claude', selected: true },
-  { id: 'db', role: 'DB Architect', provider: 'codex', selected: true },
-  { id: 'designer', role: 'UI/UX Designer', provider: 'gemini', selected: false },
-  { id: 'frontend', role: 'Frontend', provider: 'claude', selected: false },
-  { id: 'qa', role: 'QA / Security', provider: 'codex', selected: false },
+  { id: 'role-dev', role: 'Dev', provider: 'claude', selected: true },
+  { id: 'role-qa', role: 'QA', provider: 'claude', selected: true },
+  { id: 'role-tester', role: 'Tester', provider: 'codex', selected: true },
+  { id: 'role-devops', role: 'DevOps', provider: 'gemini', selected: false },
+  { id: 'role-cybersec', role: 'Cyber Security', provider: 'codex', selected: false },
 ];
+
+function buildRolePresetsFromProfiles(
+  profiles?: RoleProfile[],
+  prev?: RolePresetItem[],
+  cliStatus?: Record<AgentProvider, ProviderCliStatus>
+): RolePresetItem[] {
+  if (!profiles || profiles.length === 0) return prev ?? DEFAULT_ROLE_PRESETS;
+  const prevById = new Map((prev || []).map((p) => [p.id, p]));
+  const customOnly = (prev || []).filter((p) => p.custom);
+  const synced: RolePresetItem[] = profiles.map((p, idx) => {
+    const existing = prevById.get(p.id);
+    const providerAvailable = cliStatus ? cliStatus[p.provider]?.installed !== false : true;
+    const defaultSelected = idx < 3 && providerAvailable;
+    return {
+      id: p.id,
+      role: p.role,
+      provider: p.provider,
+      model: p.model || undefined,
+      effort: p.effort,
+      persona: p.intro,
+      selected: existing ? existing.selected && providerAvailable : defaultSelected,
+      custom: false,
+    };
+  });
+  return [...synced, ...customOnly];
+}
 
 const MODE_OPTIONS: Array<{ id: MeetingMode; label: string }> = [
   { id: 'planning', label: 'Solution & Planning' },
@@ -103,8 +138,11 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
   open,
   agents,
   meeting,
+  roleProfiles,
+  cliStatus,
   defaultCwd,
   recentWorkspaces,
+  onOpenRoleSetup,
   onClose,
   onFocusMeetingRoom,
   onFocusDesks,
@@ -114,7 +152,9 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
   const [topic, setTopic] = useState('');
   const [agenda, setAgenda] = useState('');
   const [cwd, setCwd] = useState(defaultCwd);
-  const [roleItems, setRoleItems] = useState<RolePresetItem[]>(DEFAULT_ROLE_PRESETS);
+  const [roleItems, setRoleItems] = useState<RolePresetItem[]>(() =>
+    buildRolePresetsFromProfiles(roleProfiles, undefined, cliStatus)
+  );
   const [customRoleInput, setCustomRoleInput] = useState('');
   const [customRoleProvider, setCustomRoleProvider] = useState<AgentProvider>('claude');
   const [startDryRun, setStartDryRun] = useState(false);
@@ -172,6 +212,10 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
   }, [meeting?.active, meeting?.participantIds, meeting?.mutedIds, meeting?.roleAssignments, agents]);
 
   useEffect(() => {
+    setRoleItems((prev) => buildRolePresetsFromProfiles(roleProfiles, prev, cliStatus));
+  }, [roleProfiles, cliStatus]);
+
+  useEffect(() => {
     if (open && !cwd) {
       setCwd(defaultCwd);
     }
@@ -191,7 +235,16 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
 
   const changeRoleProvider = (id: string, provider: AgentProvider) => {
     setRoleItems((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, provider } : item))
+      prev.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              provider,
+              // Clear model override if switching away from configured profile's provider
+              model: item.provider === provider ? item.model : undefined,
+            }
+          : item
+      )
     );
   };
 
@@ -227,12 +280,27 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
       onNotify('warn', 'Enter a Task / Discussion Topic first to start the meeting.');
       return;
     }
+    if (!startDryRun && cliStatus) {
+      const missing = selectedRoles.filter((r) => cliStatus[r.provider]?.installed === false);
+      if (missing.length > 0) {
+        onNotify(
+          'error',
+          `Cannot start live meeting: ${missing
+            .map((r) => `${r.role} (${PROVIDER_COLORS[r.provider].label} CLI not installed)`)
+            .join(', ')}. Switch engine or configure Roles.`
+        );
+        return;
+      }
+    }
     setTopicError(false);
     setBusy(true);
     try {
       const roles: MeetingRoleSpec[] = selectedRoles.map((r) => ({
         role: r.role,
         provider: r.provider,
+        model: r.model,
+        effort: r.effort,
+        persona: r.persona,
       }));
       await roomApi.startMeeting({
         mode,
@@ -481,26 +549,58 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
           <div className="role-picker-block">
             <div className="picker-header">
               <span>1. Choose Roles for This Meeting ({selectedRoles.length} selected)</span>
-              <span className="muted-inline">Fresh sessions · Desk agents stay working</span>
+              <div className="picker-header-right">
+                <span className="muted-inline">Synced with Role Profiles · Desk agents untouched</span>
+                {onOpenRoleSetup && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-xs"
+                    onClick={onOpenRoleSetup}
+                  >
+                    <SlidersHorizontal size={11} />
+                    Configure Roles
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="role-grid">
               {roleItems.map((item) => {
                 const palette = PROVIDER_COLORS[item.provider];
+                const cliMissing = cliStatus?.[item.provider]?.installed === false;
                 return (
                   <div
                     key={item.id}
-                    className={`role-tile ${item.selected ? 'is-selected' : ''}`}
+                    className={`role-tile ${item.selected ? 'is-selected' : ''} ${
+                      cliMissing ? 'is-cli-missing' : ''
+                    }`}
                     style={item.selected ? { borderColor: palette.primary } : undefined}
                   >
-                    <label className="role-tile-check">
-                      <input
-                        type="checkbox"
-                        checked={item.selected}
-                        onChange={() => toggleRole(item.id)}
-                      />
-                      <strong>{item.role}</strong>
-                    </label>
+                    <div className="role-tile-main">
+                      <label className="role-tile-check">
+                        <input
+                          type="checkbox"
+                          checked={item.selected}
+                          disabled={cliMissing && !startDryRun}
+                          onChange={() => toggleRole(item.id)}
+                        />
+                        <strong>{item.role}</strong>
+                      </label>
+                      {(item.model || item.effort || cliMissing) && (
+                        <div className="role-tile-meta">
+                          {cliMissing ? (
+                            <span className="role-tile-warn">CLI not installed</span>
+                          ) : (
+                            <>
+                              {item.model && <span className="mono">{item.model}</span>}
+                              {item.effort && (
+                                <span className="role-tile-effort">{item.effort}</span>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
                     <div className="role-tile-controls">
                       <select
                         className="role-provider-select"
@@ -510,9 +610,15 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
                           changeRoleProvider(item.id, e.target.value as AgentProvider)
                         }
                       >
-                        <option value="claude">Claude</option>
-                        <option value="codex">Codex</option>
-                        <option value="gemini">Gemini</option>
+                        <option value="claude" disabled={cliStatus?.claude?.installed === false}>
+                          Claude{cliStatus?.claude?.installed === false ? ' (not installed)' : ''}
+                        </option>
+                        <option value="codex" disabled={cliStatus?.codex?.installed === false}>
+                          Codex{cliStatus?.codex?.installed === false ? ' (not installed)' : ''}
+                        </option>
+                        <option value="gemini" disabled={cliStatus?.gemini?.installed === false}>
+                          Gemini{cliStatus?.gemini?.installed === false ? ' (not installed)' : ''}
+                        </option>
                       </select>
                       {item.custom && (
                         <button
@@ -536,7 +642,7 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
                 type="text"
                 value={customRoleInput}
                 onChange={(e) => setCustomRoleInput(e.target.value)}
-                placeholder="Add custom role (e.g. Mobile Lead, DevOps, Product Manager)..."
+                placeholder="Add custom role (e.g. Mobile Lead, Product Manager)..."
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
@@ -548,9 +654,15 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
                 value={customRoleProvider}
                 onChange={(e) => setCustomRoleProvider(e.target.value as AgentProvider)}
               >
-                <option value="claude">Claude</option>
-                <option value="codex">Codex</option>
-                <option value="gemini">Gemini</option>
+                <option value="claude" disabled={cliStatus?.claude?.installed === false}>
+                  Claude{cliStatus?.claude?.installed === false ? ' (not installed)' : ''}
+                </option>
+                <option value="codex" disabled={cliStatus?.codex?.installed === false}>
+                  Codex{cliStatus?.codex?.installed === false ? ' (not installed)' : ''}
+                </option>
+                <option value="gemini" disabled={cliStatus?.gemini?.installed === false}>
+                  Gemini{cliStatus?.gemini?.installed === false ? ' (not installed)' : ''}
+                </option>
               </select>
               <button
                 type="button"

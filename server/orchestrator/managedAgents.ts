@@ -22,6 +22,8 @@ interface ManagedRecord {
   requestedModel?: string;
   /** Requested CLI reasoning effort (low | medium | high) */
   requestedEffort?: ReasoningEffort;
+  /** Optional built-in role persona injected on the first turn */
+  persona?: string;
   /** External CLI session/thread ID for multi-turn resume */
   cliSessionId?: string;
   turnCount: number;
@@ -110,6 +112,7 @@ export class ManagedAgentPool {
       lastOutput: '',
       requestedModel: req.model?.trim() || undefined,
       requestedEffort: req.effort,
+      persona: req.persona?.trim() || undefined,
       cliSessionId: req.provider === 'claude' ? rawId : undefined,
       turnCount: 0,
       turnWaiters: [],
@@ -134,6 +137,7 @@ export class ManagedAgentPool {
     cwd: string;
     model?: string;
     effort?: ReasoningEffort;
+    persona?: string;
     isMeetingOnly?: boolean;
   }): AgentSession {
     const rawId = crypto.randomUUID();
@@ -179,6 +183,7 @@ export class ManagedAgentPool {
       lastOutput: '',
       requestedModel: req.model?.trim() || undefined,
       requestedEffort: req.effort,
+      persona: req.persona?.trim() || undefined,
       cliSessionId: req.provider === 'claude' ? rawId : undefined,
       turnCount: 0,
       turnWaiters: [],
@@ -285,7 +290,11 @@ export class ManagedAgentPool {
     record.session.currentTask = truncate(message, 180);
     record.session.status = 'working';
     record.session.updatedAt = entry.timestamp;
-    this.runTurn(record, message, Boolean(opts?.allowEdits));
+    const effectivePrompt =
+      record.turnCount === 0 && record.persona
+        ? `[Role: ${record.session.role} — ${record.persona}]\n\n${message}`
+        : message;
+    this.runTurn(record, effectivePrompt, Boolean(opts?.allowEdits));
     this.onChange?.();
     return {
       ok: true,
