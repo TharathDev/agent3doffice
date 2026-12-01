@@ -40,6 +40,12 @@ const DATA_DIR = process.env.AGENT_ROOMS_DATA_DIR
   ? path.resolve(process.env.AGENT_ROOMS_DATA_DIR)
   : path.resolve(process.cwd(), 'data');
 const STATE_FILE = path.join(DATA_DIR, 'room-state.json');
+const STATE_TMP_FILE = `${STATE_FILE}.tmp`;
+const STATE_BAK_FILE = `${STATE_FILE}.bak`;
+/** Minimum gap between snapshot broadcasts (~16 fps is plenty for a status UI). */
+const SNAPSHOT_COALESCE_MS = 60;
+/** Debounce for persisting state; mutations often come in bursts. */
+const SAVE_DEBOUNCE_MS = 400;
 const NOTES_DIR = path.join(DATA_DIR, 'meeting-notes');
 
 export class MeetingAlreadyActiveError extends Error {
@@ -185,6 +191,8 @@ export class RoomStore {
 
   constructor() {
     this.loadState();
+    // Last-chance synchronous flush so debounced writes are never lost on exit.
+    process.on('exit', () => this.flushState());
     this.pool = new ManagedAgentPool({
       onChange: () => this.emitSnapshot(),
     });
@@ -200,11 +208,25 @@ export class RoomStore {
     return () => this.messageListeners.delete(listener);
   }
 
+  /**
+   * Coalesce bursts (streaming tokens, multi-step mutations) into one broadcast per tick:
+   * building + serializing a full snapshot is the most expensive thing the server does.
+   */
+  private emitTimer: NodeJS.Timeout | null = null;
   private emitSnapshot() {
-    const snap = this.getSnapshot();
-    for (const fn of this.listeners) {
-      fn(snap);
-    }
+    if (this.emitTimer || this.listeners.size === 0) return;
+    this.emitTimer = setTimeout(() => {
+      this.emitTimer = null;
+      if (this.listeners.size === 0) return;
+      const snap = this.getSnapshot();
+      for (const fn of this.listeners) {
+        try {
+          fn(snap);
+        } catch (err) {
+          console.error('[room] snapshot listener failed:', err);
+        }
+      }
+    }, SNAPSHOT_COALESCE_MS);
   }
 
   private emitMeetingMessage(msg: MeetingMessage) {
@@ -215,8 +237,8 @@ export class RoomStore {
 
   private loadState() {
     try {
-      if (fs.existsSync(STATE_FILE)) {
-        const parsed = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')) as Partial<PersistedState>;
+      const parsed = this.readStateFile();
+      if (parsed) {
         this.meeting = null;
         this.meetingHistory = Array.isArray(parsed.meetingHistory) ? parsed.meetingHistory : [];
         // If a meeting was active when the server stopped/restarted, preserve it in history
@@ -242,12 +264,51 @@ export class RoomStore {
         this.customNames = parsed.customNames ?? {};
         this.dismissedAgents = parsed.dismissedAgents ?? {};
       }
-    } catch {
-      // start fresh on corrupt state
+    } catch (err) {
+      console.error('[room] state restore failed, starting fresh:', err);
     }
   }
 
+  /** Read the state file; if it is corrupt, keep a copy for inspection and fall back to .bak. */
+  private readStateFile(): Partial<PersistedState> | null {
+    for (const file of [STATE_FILE, STATE_BAK_FILE]) {
+      if (!fs.existsSync(file)) continue;
+      try {
+        return JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<PersistedState>;
+      } catch (err) {
+        console.error(`[room] ${path.basename(file)} is corrupt:`, err);
+        try {
+          fs.copyFileSync(file, `${file}.corrupt-${Date.now()}`);
+        } catch {
+          // best effort
+        }
+      }
+    }
+    return null;
+  }
+
+  private saveTimer: NodeJS.Timeout | null = null;
+  private stateDirty = false;
+  private lastBackupMs = 0;
+
+  /** Schedule a debounced, atomic write of the persisted state. */
   private saveState() {
+    this.stateDirty = true;
+    if (this.saveTimer) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      this.flushState();
+    }, SAVE_DEBOUNCE_MS);
+    this.saveTimer.unref();
+  }
+
+  /** Write pending state now (tmp file + rename so a crash can never leave a half-written file). */
+  flushState() {
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    if (!this.stateDirty) return;
     try {
       fs.mkdirSync(DATA_DIR, { recursive: true });
       const payload: PersistedState = {
@@ -258,10 +319,27 @@ export class RoomStore {
         customNames: this.customNames,
         dismissedAgents: this.dismissedAgents,
       };
-      fs.writeFileSync(STATE_FILE, JSON.stringify(payload, null, 2), 'utf8');
-    } catch {
-      // ignore disk write failures
+      const nowMs = Date.now();
+      if (nowMs - this.lastBackupMs > 60_000 && fs.existsSync(STATE_FILE)) {
+        this.lastBackupMs = nowMs;
+        fs.copyFileSync(STATE_FILE, STATE_BAK_FILE);
+      }
+      fs.writeFileSync(STATE_TMP_FILE, JSON.stringify(payload), 'utf8');
+      fs.renameSync(STATE_TMP_FILE, STATE_FILE);
+      this.stateDirty = false;
+    } catch (err) {
+      console.error('[room] failed to persist state:', err);
     }
+  }
+
+  /** Graceful shutdown: persist state, stop CLI children, cancel timers. */
+  dispose() {
+    if (this.emitTimer) {
+      clearTimeout(this.emitTimer);
+      this.emitTimer = null;
+    }
+    this.pool.dispose();
+    this.flushState();
   }
 
   async refreshDiscovery(): Promise<RoomSnapshot> {

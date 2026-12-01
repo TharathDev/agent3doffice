@@ -14,6 +14,18 @@ import { getCodexCliBin } from '../discovery/codexAdapter.js';
 import { getAgyBin } from '../discovery/geminiAdapter.js';
 import { resolveAgyModelArgs } from '../discovery/modelCatalog.js';
 
+/** Hard ceiling for one CLI turn so a hung agent can't hold a slot forever. */
+const TURN_TIMEOUT_MS = 30 * 60_000;
+/** Grace period between SIGTERM and SIGKILL when stopping a turn. */
+const KILL_GRACE_MS = 4_000;
+/** Cap for captured stdout/stderr so a chatty CLI can't grow memory without bound. */
+const MAX_BUF_CHARS = 400_000;
+
+function appendCapped(buf: string, chunk: string): string {
+  const next = buf + chunk;
+  return next.length > MAX_BUF_CHARS ? next.slice(next.length - MAX_BUF_CHARS) : next;
+}
+
 interface ManagedRecord {
   session: AgentSession;
   proc: ChildProcess | null;
@@ -48,6 +60,8 @@ export class ManagedAgentPool {
   private records = new Map<string, ManagedRecord>();
   private onActivity?: (agentId: string, entry: ActivityEntry) => void;
   private onChange?: () => void;
+  /** Child processes killed on purpose, so their exit isn't reported as a failure. */
+  private stoppedProcs = new WeakSet<ChildProcess>();
 
   constructor(opts?: {
     onActivity?: (agentId: string, entry: ActivityEntry) => void;
@@ -388,12 +402,26 @@ export class ManagedAgentPool {
     return true;
   }
 
+  /** SIGTERM now, SIGKILL if the process ignores it. */
+  private killProc(record: ManagedRecord) {
+    const proc = record.proc;
+    if (!proc || proc.exitCode !== null || proc.signalCode !== null) return;
+    this.stoppedProcs.add(proc);
+    proc.kill('SIGTERM');
+    const t = setTimeout(() => {
+      if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL');
+    }, KILL_GRACE_MS);
+    t.unref();
+  }
+
+  private settleWaiters(record: ManagedRecord, result: DispatchResult) {
+    for (const w of record.turnWaiters.splice(0)) w(result);
+  }
+
   stopAgent(agentId: string): boolean {
     const record = this.records.get(agentId);
     if (!record) return false;
-    if (record.proc && !record.proc.killed) {
-      record.proc.kill('SIGTERM');
-    }
+    this.killProc(record);
     record.session.status = 'idle';
     record.session.streamingText = undefined;
     record.session.updatedAt = new Date().toISOString();
@@ -404,6 +432,12 @@ export class ManagedAgentPool {
       label: 'Stopped',
       text: 'Turn stopped by operator.',
     });
+    this.settleWaiters(record, {
+      ok: false,
+      agentId,
+      status: 'not_observed',
+      detail: 'Turn stopped by operator',
+    });
     this.onChange?.();
     return true;
   }
@@ -411,12 +445,26 @@ export class ManagedAgentPool {
   removeAgent(agentId: string): boolean {
     const record = this.records.get(agentId);
     if (!record) return false;
-    if (record.proc && !record.proc.killed) {
-      record.proc.kill('SIGTERM');
-    }
+    this.killProc(record);
+    this.settleWaiters(record, {
+      ok: false,
+      agentId,
+      status: 'not_observed',
+      detail: 'Agent removed',
+    });
     this.records.delete(agentId);
     this.onChange?.();
     return true;
+  }
+
+  /** Kill every running CLI child (server shutdown) so none are orphaned. */
+  dispose() {
+    for (const record of this.records.values()) {
+      if (record.proc && record.proc.exitCode === null) {
+        this.stoppedProcs.add(record.proc);
+        record.proc.kill('SIGTERM');
+      }
+    }
   }
 
   private pushActivity(record: ManagedRecord, entry: ActivityEntry) {
@@ -558,6 +606,12 @@ export class ManagedAgentPool {
         label: 'Error',
         text: `CLI binary for ${provider} is not installed.`,
       });
+      this.settleWaiters(record, {
+        ok: false,
+        agentId: record.session.id,
+        status: 'error',
+        detail: `CLI binary for ${provider} is not installed.`,
+      });
       this.onChange?.();
       return;
     }
@@ -575,6 +629,13 @@ export class ManagedAgentPool {
       let stderrBuf = '';
       let codexStreamBuf = '';
       let lastStreamEmitMs = 0;
+      let settled = false;
+      let timedOut = false;
+      const turnTimer = setTimeout(() => {
+        timedOut = true;
+        this.killProc(record);
+      }, TURN_TIMEOUT_MS);
+      turnTimer.unref();
 
       const emitStreamUpdate = (preview: string, force = false) => {
         const clean = preview.replace(/\r\n/g, '\n').trim();
@@ -591,7 +652,7 @@ export class ManagedAgentPool {
 
       child.stdout.on('data', (chunk: Buffer) => {
         const text = chunk.toString('utf8');
-        stdoutBuf += text;
+        stdoutBuf = appendCapped(stdoutBuf, text);
         if (provider === 'codex') {
           const lines = stdoutBuf.split('\n');
           stdoutBuf = lines.pop() || '';
@@ -652,13 +713,22 @@ export class ManagedAgentPool {
       });
 
       child.stderr.on('data', (chunk: Buffer) => {
-        stderrBuf += chunk.toString('utf8');
+        stderrBuf = appendCapped(stderrBuf, chunk.toString('utf8'));
       });
 
       child.on('error', (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(turnTimer);
         record.session.status = 'error';
         record.session.streamingText = undefined;
-        record.proc = null;
+        if (record.proc === child) record.proc = null;
+        this.settleWaiters(record, {
+          ok: false,
+          agentId: record.session.id,
+          status: 'error',
+          detail: truncate(err.message, 240),
+        });
         this.pushActivity(record, {
           id: crypto.randomUUID(),
           timestamp: new Date().toISOString(),
@@ -670,7 +740,15 @@ export class ManagedAgentPool {
       });
 
       child.on('close', (code) => {
-        record.proc = null;
+        clearTimeout(turnTimer);
+        if (settled) return;
+        settled = true;
+        // A newer turn may already own record.proc; only clear our own handle.
+        if (record.proc === child) record.proc = null;
+        if (this.stoppedProcs.has(child) && !timedOut) {
+          // Operator stop/remove/shutdown: stopAgent already set the state and settled waiters.
+          return;
+        }
         record.session.streamingText = undefined;
         const finalOut = stdoutBuf.trim();
         if (finalOut && provider !== 'codex') {
@@ -698,7 +776,9 @@ export class ManagedAgentPool {
           }
         } else {
           record.session.status = 'error';
-          const errDetail = truncate(stderrBuf || `Process exited with code ${code}`, 240);
+          const errDetail = timedOut
+            ? `Turn exceeded ${Math.round(TURN_TIMEOUT_MS / 60_000)} minutes and was stopped.`
+            : truncate(stderrBuf || `Process exited with code ${code}`, 240);
           this.pushActivity(record, {
             id: crypto.randomUUID(),
             timestamp: new Date().toISOString(),
@@ -726,6 +806,12 @@ export class ManagedAgentPool {
         kind: 'system',
         label: 'Error',
         text: err instanceof Error ? truncate(err.message, 240) : 'Failed to start agent process',
+      });
+      this.settleWaiters(record, {
+        ok: false,
+        agentId: record.session.id,
+        status: 'error',
+        detail: err instanceof Error ? truncate(err.message, 240) : 'Failed to start agent process',
       });
       this.onChange?.();
     }

@@ -477,6 +477,14 @@ export function connectRoomSocket(
   let ws: WebSocket | null = null;
   let closed = false;
   let reconnectTimer: number | null = null;
+  let attempt = 0;
+
+  // Exponential backoff with jitter (1s → 15s) so a down server isn't hammered by every open tab.
+  const scheduleReconnect = () => {
+    const base = Math.min(15_000, 1000 * 2 ** Math.min(attempt, 4));
+    attempt += 1;
+    reconnectTimer = window.setTimeout(open, base / 2 + Math.random() * (base / 2));
+  };
 
   const open = () => {
     if (closed) return;
@@ -486,11 +494,14 @@ export function connectRoomSocket(
       ws = new WebSocket(url);
     } catch {
       onStatus?.('offline');
-      reconnectTimer = window.setTimeout(open, 2500);
+      scheduleReconnect();
       return;
     }
 
-    ws.onopen = () => onStatus?.('connected');
+    ws.onopen = () => {
+      attempt = 0;
+      onStatus?.('connected');
+    };
     ws.onmessage = (e) => {
       try {
         const parsed = JSON.parse(e.data) as ServerWsEvent;
@@ -514,7 +525,7 @@ export function connectRoomSocket(
         .catch(() => {
           if (!closed) onStatus?.('offline');
         });
-      reconnectTimer = window.setTimeout(open, 2500);
+      scheduleReconnect();
     };
     ws.onerror = () => {
       ws?.close();

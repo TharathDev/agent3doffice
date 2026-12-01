@@ -647,7 +647,8 @@ const wss = new WebSocketServer({
 function broadcastWs(event: ServerWsEvent) {
   const payload = JSON.stringify(event);
   for (const client of wss.clients) {
-    if (client.readyState === WebSocket.OPEN) {
+    // Skip clients that are not keeping up instead of buffering unboundedly in server memory.
+    if (client.readyState === WebSocket.OPEN && client.bufferedAmount < 8 * 1024 * 1024) {
       client.send(payload);
     }
   }
@@ -661,7 +662,24 @@ store.subscribeMeetingMessages((msg) => {
   broadcastWs({ type: 'meeting:message', payload: msg });
 });
 
+// Heartbeat: drop half-open sockets so dead tabs don't accumulate and get broadcast to forever.
+const aliveClients = new WeakSet<WebSocket>();
+const heartbeat = setInterval(() => {
+  for (const client of wss.clients) {
+    if (!aliveClients.has(client)) {
+      client.terminate();
+      continue;
+    }
+    aliveClients.delete(client);
+    client.ping();
+  }
+}, 30_000);
+heartbeat.unref();
+
 wss.on('connection', (ws) => {
+  aliveClients.add(ws);
+  ws.on('pong', () => aliveClients.add(ws));
+  ws.on('error', () => ws.terminate());
   const initEvent: ServerWsEvent = {
     type: 'snapshot',
     payload: store.getSnapshot(),
@@ -710,7 +728,27 @@ server.listen(PORT, '127.0.0.1', () => {
   }
 });
 
-process.on('SIGINT', () => {
+let shuttingDown = false;
+function shutdown(signal: string) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[agent-rooms] ${signal} received, shutting down…`);
   clearInterval(timer);
+  clearInterval(heartbeat);
+  store.dispose();
+  for (const client of wss.clients) client.close(1001, 'Server shutting down');
   server.close(() => process.exit(0));
+  // Don't hang on lingering keep-alive connections.
+  setTimeout(() => process.exit(0), 3000).unref();
+}
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+
+// A failed background task must not take the whole server (and every agent's state) down.
+process.on('unhandledRejection', (reason) => {
+  console.error('[agent-rooms] unhandled rejection:', reason);
+});
+process.on('uncaughtException', (err) => {
+  console.error('[agent-rooms] uncaught exception:', err);
+  store.flushState();
 });

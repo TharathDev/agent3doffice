@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, startTransition } from 'react';
 import {
   Users,
   Plus,
@@ -211,7 +211,8 @@ export const App: React.FC = () => {
     const disconnect = connectRoomSocket(
       (ev) => {
         if (ev.type === 'snapshot') {
-          setSnapshot(ev.payload);
+          // Streaming snapshots are low-priority: keep typing/clicks responsive while the scene catches up.
+          startTransition(() => setSnapshot(ev.payload));
         } else if (ev.type === 'toast') {
           notify(ev.payload.level, ev.payload.text);
         }
