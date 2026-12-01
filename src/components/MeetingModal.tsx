@@ -26,6 +26,7 @@ import type {
   AgentProvider,
   AgentSession,
   MeetingMode,
+  MeetingPlannedAction,
   MeetingRoleSpec,
   MeetingSession,
 } from '../../shared/types';
@@ -128,6 +129,7 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
   // Explicit GM wrap-up & conclusion note step
   const [confirmingEnd, setConfirmingEnd] = useState(false);
   const [conclusionDraft, setConclusionDraft] = useState('');
+  const [plannedActions, setPlannedActions] = useState<MeetingPlannedAction[]>([]);
   const [loadingDraft, setLoadingDraft] = useState(false);
   const [ending, setEnding] = useState(false);
   // Sequential scheduled execution panel
@@ -374,14 +376,44 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
 
   const handleOpenEndFlow = async () => {
     setConfirmingEnd(true);
+    setScheduleOpen(false);
     setLoadingDraft(true);
     try {
       const res = await roomApi.getConclusionDraft();
       setConclusionDraft(res.draft || '');
+      const actions = res.plannedActions || [];
+      setPlannedActions(actions);
+      if (actions.length > 0) {
+        setScheduleOrder(actions.map((a) => a.agentId));
+      }
     } catch {
       setConclusionDraft(`Topic: ${meeting?.topic || 'Meeting'}\n\nConclusion:\n- `);
+      setPlannedActions([]);
     } finally {
       setLoadingDraft(false);
+    }
+  };
+
+  const handleApproveAndRunFromReview = async () => {
+    const activeOrder = scheduleOrder.filter((id) => !scheduleExcluded.has(id));
+    if (activeOrder.length === 0) {
+      onNotify('warn', 'Select at least one agent to approve for execution.');
+      return;
+    }
+    setStartingSchedule(true);
+    try {
+      const res = await roomApi.startMeetingExecution({
+        agentOrder: activeOrder,
+        note: conclusionDraft.trim() || undefined,
+        allowEdits: scheduleAllowEdits,
+        dryRun,
+      });
+      onNotify(res.ok ? 'success' : 'warn', res.detail);
+      setConfirmingEnd(false);
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Could not start scheduled execution');
+    } finally {
+      setStartingSchedule(false);
     }
   };
 
@@ -633,11 +665,11 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
               {!confirmingEnd && (
                 <button
                   type="button"
-                  className="btn btn-danger btn-xs"
-                  title="Mark this meeting as ended and record its conclusion note"
+                  className="btn btn-secondary btn-xs"
+                  title="Review conclusion note and each agent's planned actions before ending or approving execution"
                   onClick={handleOpenEndFlow}
                 >
-                  <LogOut size={12} /> Mark Ended
+                  <FileCheck2 size={12} /> Review &amp; End
                 </button>
               )}
             </div>
@@ -706,41 +738,155 @@ export const MeetingModal: React.FC<MeetingModalProps> = ({
               <form onSubmit={handleConfirmEnd} className="conclusion-panel">
                 <div className="conclusion-head">
                   <div>
-                    <strong>Mark Meeting as Ended &amp; Save Conclusion Record</strong>
+                    <strong>Review Meeting Note &amp; Planned Agent Actions</strong>
                     <p>
-                      Review or edit the conclusion summary below. Until you confirm, this meeting
-                      stays active and no new meeting can be started.
+                      Agents will <strong>not</strong> run automatically when the meeting ends.
+                      Inspect what each role plans to do, then clarify more, end without running, or
+                      explicitly approve &amp; start the sequence.
                     </p>
                   </div>
                 </div>
-                <label className="field">
-                  <span>Meeting Conclusion / Summary Note</span>
-                  <textarea
-                    rows={12}
-                    value={loadingDraft ? 'Generating conclusion summary from discussion…' : conclusionDraft}
-                    onChange={(e) => setConclusionDraft(e.target.value)}
-                    disabled={loadingDraft || ending}
-                    placeholder="Summarize the agreed solution, decisions, and next steps..."
-                    autoFocus
-                  />
-                </label>
+
+                <div className="review-scroll-area scroller">
+                  {/* 1. Per-Agent Planned Post-Meeting Actions */}
+                  {plannedActions.length > 0 && (
+                    <div className="review-plan-box">
+                      <div className="review-plan-head">
+                        <span>Planned Execution Order (1 → {scheduleOrder.filter((id) => !scheduleExcluded.has(id)).length})</span>
+                        <label
+                          className="check-inline"
+                          title="Allow approved agents to modify workspace files during execution"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={scheduleAllowEdits}
+                            onChange={(e) => setScheduleAllowEdits(e.target.checked)}
+                          />
+                          <span>Allow code edits when approved</span>
+                        </label>
+                      </div>
+                      <div className="review-plan-list">
+                        {scheduleOrder.map((aid, idx) => {
+                          const plan = plannedActions.find((a) => a.agentId === aid);
+                          if (!plan) return null;
+                          const pal = PROVIDER_COLORS[plan.provider];
+                          const excluded = scheduleExcluded.has(aid);
+                          const stepNum = excluded
+                            ? null
+                            : scheduleOrder
+                                .slice(0, idx + 1)
+                                .filter((id) => !scheduleExcluded.has(id)).length;
+                          return (
+                            <div
+                              key={aid}
+                              className={`review-plan-card ${excluded ? 'is-excluded' : ''}`}
+                            >
+                              <div className="review-plan-card-top">
+                                <input
+                                  type="checkbox"
+                                  checked={!excluded}
+                                  onChange={() => toggleScheduleExclude(aid)}
+                                  aria-label={`Include ${plan.agentName} in approved plan`}
+                                />
+                                <span className="exec-order-badge">{stepNum ?? '—'}</span>
+                                <span className="dot" style={{ background: pal.primary }} />
+                                <strong className="exec-row-name">{plan.agentName}</strong>
+                                <span className="claw-role-tag">{plan.role}</span>
+                                <span
+                                  className="claw-engine-tag"
+                                  style={{ background: pal.primary, color: '#111112' }}
+                                >
+                                  {pal.label}
+                                </span>
+                                <div className="exec-row-arrows">
+                                  <button
+                                    type="button"
+                                    className="icon-btn-sm"
+                                    disabled={idx === 0}
+                                    title="Move earlier"
+                                    onClick={() => moveScheduleItem(idx, -1)}
+                                  >
+                                    <ArrowUp size={11} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="icon-btn-sm"
+                                    disabled={idx === scheduleOrder.length - 1}
+                                    title="Move later"
+                                    onClick={() => moveScheduleItem(idx, 1)}
+                                  >
+                                    <ArrowDown size={11} />
+                                  </button>
+                                </div>
+                              </div>
+                              <p className={`review-plan-summary ${!plan.hasSpoken ? 'is-muted' : ''}`}>
+                                {plan.summary}
+                              </p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 2. Editable Conclusion Note */}
+                  <label className="field">
+                    <span>Meeting Conclusion Note (saved to Meeting History &amp; Notes)</span>
+                    <textarea
+                      rows={6}
+                      value={
+                        loadingDraft
+                          ? 'Generating conclusion summary from discussion…'
+                          : conclusionDraft
+                      }
+                      onChange={(e) => setConclusionDraft(e.target.value)}
+                      disabled={loadingDraft || ending || startingSchedule}
+                      placeholder="Summarize the agreed solution, decisions, and next steps..."
+                    />
+                  </label>
+                </div>
+
                 <div className="modal-footer modal-footer-split">
                   <button
                     type="button"
                     className="btn btn-secondary"
                     onClick={() => setConfirmingEnd(false)}
-                    disabled={ending}
+                    disabled={ending || startingSchedule}
                   >
-                    <ArrowLeft size={14} /> Back to Meeting Chat
+                    <ArrowLeft size={14} /> Need More Clarification
                   </button>
-                  <button
-                    type="submit"
-                    className="btn btn-primary"
-                    disabled={loadingDraft || ending}
-                  >
-                    <FileCheck2 size={14} />
-                    {ending ? 'Saving Note…' : 'Mark Ended & Save Note'}
-                  </button>
+                  <div className="footer-btn-group">
+                    <button
+                      type="submit"
+                      className="btn btn-secondary"
+                      disabled={loadingDraft || ending || startingSchedule}
+                      title="Save note and end meeting cleanly without running any agents"
+                    >
+                      <LogOut size={13} />
+                      {ending ? 'Saving…' : 'End & Save Note Only'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={
+                        loadingDraft ||
+                        ending ||
+                        startingSchedule ||
+                        Boolean(meeting.execution?.running) ||
+                        scheduleOrder.filter((id) => !scheduleExcluded.has(id)).length === 0
+                      }
+                      title="Explicitly approve this plan and start agents sequentially (1 → N) while tracing updates in Meeting Chat"
+                      onClick={() => void handleApproveAndRunFromReview()}
+                    >
+                      {startingSchedule ? (
+                        <Loader2 size={13} className="spin" />
+                      ) : (
+                        <Play size={13} />
+                      )}
+                      Approve &amp; Run (
+                      {scheduleOrder.filter((id) => !scheduleExcluded.has(id)).length})
+                    </button>
+                  </div>
                 </div>
               </form>
             ) : (

@@ -323,7 +323,11 @@ app.post('/api/meeting/resume', (req, res) => {
 });
 
 app.get('/api/meeting/conclusion-draft', (_req, res) => {
-  res.json({ ok: true, draft: store.generateMeetingConclusionDraft() });
+  res.json({
+    ok: true,
+    draft: store.generateMeetingConclusionDraft(),
+    plannedActions: store.generateMeetingPlannedActions(),
+  });
 });
 
 app.patch('/api/meeting/participants', (req, res) => {

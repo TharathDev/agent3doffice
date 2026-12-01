@@ -3,6 +3,7 @@ import type {
   DispatchRequest,
   DispatchResult,
   MeetingMode,
+  MeetingPlannedAction,
   MeetingRoleSpec,
   MeetingSession,
   ProviderHealthReport,
@@ -351,7 +352,9 @@ export const roomApi = {
       method: 'POST',
     }),
   getConclusionDraft: () =>
-    jsonFetch<{ ok: boolean; draft: string }>('/api/meeting/conclusion-draft'),
+    jsonFetch<{ ok: boolean; draft: string; plannedActions?: MeetingPlannedAction[] }>(
+      '/api/meeting/conclusion-draft'
+    ),
   endMeeting: (conclusion?: string) =>
     jsonFetch<{ ok: boolean; meeting: MeetingSession | null }>('/api/meeting/end', {
       method: 'POST',

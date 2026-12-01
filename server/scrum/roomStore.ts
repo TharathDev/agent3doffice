@@ -9,6 +9,7 @@ import type {
   MeetingExecutionStep,
   MeetingMessage,
   MeetingMode,
+  MeetingPlannedAction,
   MeetingRoleSpec,
   MeetingSession,
   RoomSnapshot,
@@ -1644,6 +1645,52 @@ export class RoomStore {
       this.emitSnapshot();
     }
     return true;
+  }
+
+  generateMeetingPlannedActions(): MeetingPlannedAction[] {
+    if (!this.meeting) return [];
+    const m = this.meeting;
+    const allAgents = this.getAgents();
+    const mutedSet = new Set(m.mutedIds || []);
+
+    const activeIds = m.participantIds.filter(
+      (id) => !mutedSet.has(id) && allAgents.some((a) => a.id === id)
+    );
+    const orderedIds = [...activeIds].sort((aId, bId) => {
+      const aRole = m.roleAssignments?.[aId] || allAgents.find((x) => x.id === aId)?.role || '';
+      const bRole = m.roleAssignments?.[bId] || allAgents.find((x) => x.id === bId)?.role || '';
+      return this.roleExecutionRank(aRole) - this.roleExecutionRank(bRole);
+    });
+
+    const latestByAgent = new Map<string, MeetingMessage>();
+    const latestFallbackByAgent = new Map<string, MeetingMessage>();
+    for (const msg of m.messages) {
+      if (msg.senderId === 'system' || msg.senderId === 'user') continue;
+      if (msg.kind === 'pass') continue;
+      latestFallbackByAgent.set(msg.senderId, msg);
+      if (msg.deliveryStatus !== 'dry_run' && msg.deliveryStatus !== 'error') {
+        latestByAgent.set(msg.senderId, msg);
+      }
+    }
+
+    return orderedIds.map((id, idx) => {
+      const agent = allAgents.find((a) => a.id === id)!;
+      const role = m.roleAssignments?.[id] || agent.role;
+      const latest = latestByAgent.get(id) || latestFallbackByAgent.get(id);
+      const hasSpoken = Boolean(latest);
+      const summary = latest
+        ? truncate(latest.content.replace(/^\s*\[Round(?:table)?\s*#\d+(?:\s+Dry-Run)?\]\s*/i, ''), 260)
+        : `No specific action proposed yet — ask @${agent.name} in chat to clarify before running.`;
+      return {
+        agentId: agent.id,
+        agentName: agent.name,
+        role,
+        provider: agent.provider,
+        order: idx + 1,
+        summary,
+        hasSpoken,
+      };
+    });
   }
 
   generateMeetingConclusionDraft(): string {

@@ -164,6 +164,11 @@ test('RoomStore meeting lifecycle and sprint task CRUD work end-to-end', async (
   assert.equal(execMsgs[0].executionStep?.index, 1);
   assert.equal(execMsgs[2].executionStep?.index, 3);
 
+  const planned = store.generateMeetingPlannedActions();
+  assert.equal(planned.length, 3, 'Planned actions should include all 3 unmuted participants');
+  assert.equal(planned[0].order, 1);
+  assert.ok(planned[0].summary.length > 0);
+
   const draft = store.generateMeetingConclusionDraft();
   assert.ok(draft.includes('Design RBAC schema and API migration'));
 

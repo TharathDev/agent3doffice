@@ -119,6 +119,16 @@ export interface MeetingExecutionStep {
   summary?: string;
 }
 
+export interface MeetingPlannedAction {
+  agentId: string;
+  agentName: string;
+  role: string;
+  provider: AgentProvider;
+  order: number;
+  summary: string;
+  hasSpoken: boolean;
+}
+
 export interface MeetingExecutionState {
   running: boolean;
   startedAt: string;
