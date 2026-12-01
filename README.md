@@ -1,6 +1,6 @@
-# Agent3DOffice (`ai-rooms`)
+# Agent 3D Office
 
-**Watch your local Claude Code, Codex, and Gemini / Antigravity agents come alive in a 3D isometric office — and gather multi-agent specialists into a live ClawChat-style Meeting Room to debate, critique, and converge on real solutions.**
+**Watch your local Claude Code, Codex, and Gemini / Antigravity agents come alive in a 3D isometric office — customize your room colors, lighting & pixel-art wall memes, and gather multi-agent specialists into a live ClawChat-style Meeting Room.**
 
 **Zero cloud backend.** One command connects the hosted 3D studio directly to your own machine over `127.0.0.1` with a one-time pairing token.
 
@@ -8,15 +8,15 @@
 npx agent3doffice
 ```
 
-> **Live Web Studio:** [https://agent3doffice.space](https://agent3doffice.space) · **npm:** [npmjs.com/package/agent3doffice](https://www.npmjs.com/package/agent3doffice)
+> **Live Web Studio:** [https://agent3doffice.space](https://agent3doffice.space) · **npm:** [npmjs.com/package/agent3doffice](https://www.npmjs.com/package/agent3doffice) · **GitHub:** [github.com/TharathDev/agent3doffice](https://github.com/TharathDev/agent3doffice)
 
 ---
 
 ### Live 3D Isometric AI Office
 
-See every active **Claude Code**, **Codex**, and **Gemini / Antigravity** session across VS Code, Terminal CLI, Codex App, and Antigravity IDE working at their own desks, waving in the **Attention Corner (`??!!!`)** when they need your input, or relaxing in the **Rest Lounge** when idle (`< 4h`).
+See every active **Claude Code**, **Codex**, and **Gemini / Antigravity** session across VS Code, Terminal CLI, Codex App, and Antigravity IDE working at their own desks, waving in the **Attention Corner (`??!!!`)** when they need your input, or relaxing in the **Rest Lounge** when idle (`< 4h`). Customize room color palettes, warm lighting & wall sconces, and framed pixel-art memes & portraits live with **Room Style**.
 
-![Agent3DOffice 3D Isometric AI Office Preview](https://raw.githubusercontent.com/TharathDev/ai-rooms/main/assets/preview-office.png)
+![Agent 3D Office Preview](https://raw.githubusercontent.com/TharathDev/agent3doffice/main/assets/preview-office.png?v=2)
 
 ---
 
@@ -24,7 +24,7 @@ See every active **Claude Code**, **Codex**, and **Gemini / Antigravity** sessio
 
 Pick specialists by role (**Tech Lead**, **Backend**, **DB Architect**, **UI/UX Designer**, **Frontend**, **QA / Security**, or custom roles), set the target repo directory, and watch them propose solutions, `@mention` and correct each other's architecture across structured debate rounds, `[PASS]` when aligned, and archive Markdown conclusion notes — **without interrupting your active desk sessions**.
 
-![Agent3DOffice Multi-Agent ClawChat Meeting Room Preview](https://raw.githubusercontent.com/TharathDev/ai-rooms/main/assets/preview-meeting.png)
+![Agent 3D Office Multi-Agent ClawChat Meeting Room Preview](https://raw.githubusercontent.com/TharathDev/agent3doffice/main/assets/preview-meeting.png)
 
 ---
 
