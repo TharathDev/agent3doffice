@@ -16,7 +16,7 @@
   "homepage": "https://agent3doffice.space",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/TharathDev/ai-rooms.git"
+    "url": "git+https://github.com/TharathDev/agent3doffice.git"
   },
   "license": "MIT",
   "type": "module",

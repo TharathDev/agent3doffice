@@ -283,7 +283,7 @@ export const App: React.FC = () => {
             {rosterOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
           </button>
           <span className="brand-lockup">
-            <BrandMark size={26} />
+            <BrandMark size={28} />
             <span className="brand-wordmark">Agent 3D Office</span>
           </span>
           <button
@@ -373,7 +373,7 @@ export const App: React.FC = () => {
           </button>
 
           <a
-            href="https://github.com/TharathDev/ai-rooms"
+            href="https://github.com/TharathDev/agent3doffice"
             target="_blank"
             rel="noopener noreferrer"
             className="btn btn-secondary btn-github"
