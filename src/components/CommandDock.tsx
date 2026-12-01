@@ -279,7 +279,7 @@ export const CommandDock: React.FC<CommandDockProps> = ({
               <span className="dot" style={{ background: activePalette.primary }} />
               <strong>{activePalette.label}</strong>
               <span className="dock-bound-sep">·</span>
-              <span className="mono">{modelDisplay}</span>
+              <span className="dock-bound-model mono">{modelDisplay}</span>
               <span className="dock-bound-sep">·</span>
               <span className="dock-bound-effort">
                 <Flame size={10} />
