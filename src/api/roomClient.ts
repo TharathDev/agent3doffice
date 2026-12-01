@@ -287,6 +287,11 @@ export const roomApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  resumeMeeting: (meetingId: string) =>
+    jsonFetch<{ ok: boolean; meeting?: MeetingSession; detail?: string }>('/api/meeting/resume', {
+      method: 'POST',
+      body: JSON.stringify({ meetingId }),
+    }),
   updateParticipants: (participantIds: string[]) =>
     jsonFetch<{ ok: boolean; meeting: MeetingSession }>('/api/meeting/participants', {
       method: 'PATCH',

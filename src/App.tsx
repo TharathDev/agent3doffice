@@ -21,6 +21,7 @@ import {
 import type {
   AgentProvider,
   AgentSession,
+  MeetingSession,
   ProviderModelCatalog,
   RoomSnapshot,
 } from '../shared/types';
@@ -79,9 +80,11 @@ export const App: React.FC = () => {
   const [bridgeCwd, setBridgeCwd] = useState<string>('');
   const [bridgeVersion, setBridgeVersion] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
-  const [providerFilter, setProviderFilter] = useState<AgentProvider | 'all'>('all');
+  const [providerFilter, setProviderFilter] = useState<AgentProvider | 'all' | 'meetings'>('all');
   const [search, setSearch] = useState('');
   const [rosterOpen, setRosterOpen] = useState(true);
+  const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
+  const [resumingMeetingId, setResumingMeetingId] = useState<string | null>(null);
 
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const [cameraGoal, setCameraGoal] = useState<CameraGoal | null>(null);
@@ -177,6 +180,7 @@ export const App: React.FC = () => {
   }, [notify, bridgeVersion, handleRefreshProviderCatalog]);
 
   const filteredAgents = useMemo(() => {
+    if (providerFilter === 'meetings') return [];
     const q = search.trim().toLowerCase();
     return snapshot.agents.filter((a) => {
       if (providerFilter !== 'all' && a.provider !== providerFilter) return false;
@@ -190,6 +194,38 @@ export const App: React.FC = () => {
       );
     });
   }, [snapshot.agents, providerFilter, search]);
+
+  const allMeetingChats = useMemo<MeetingSession[]>(() => {
+    const list: MeetingSession[] = [];
+    if (snapshot.meeting?.active) {
+      list.push(snapshot.meeting);
+    }
+    for (const hist of snapshot.meetingHistory) {
+      if (!snapshot.meeting?.active || hist.id !== snapshot.meeting.id) {
+        list.push(hist);
+      }
+    }
+    return list;
+  }, [snapshot.meeting, snapshot.meetingHistory]);
+
+  const filteredMeetings = useMemo(() => {
+    if (providerFilter !== 'all' && providerFilter !== 'meetings') return [];
+    const q = search.trim().toLowerCase();
+    if (!q) return allMeetingChats;
+    return allMeetingChats.filter((m) => {
+      const participantsText = (m.participantSummary || [])
+        .map((p) => `${p.name} ${p.role} ${p.provider}`)
+        .join(' ')
+        .toLowerCase();
+      return (
+        m.topic.toLowerCase().includes(q) ||
+        (m.repoName || '').toLowerCase().includes(q) ||
+        (m.agenda || '').toLowerCase().includes(q) ||
+        (m.conclusion || '').toLowerCase().includes(q) ||
+        participantsText.includes(q)
+      );
+    });
+  }, [allMeetingChats, providerFilter, search]);
 
   const selectedAgent = useMemo(
     () => snapshot.agents.find((a) => a.id === selectedAgentId) || null,
@@ -293,6 +329,35 @@ export const App: React.FC = () => {
       notify('success', `${agent.name} (${agent.role}) entered the office and is running to a desk!`);
     },
     [focusAgentById, notify, snapshot.agents]
+  );
+
+  const handleResumeMeeting = useCallback(
+    async (meetingId: string) => {
+      if (resumingMeetingId) return;
+      setResumingMeetingId(meetingId);
+      try {
+        const res = await roomApi.resumeMeeting(meetingId);
+        if (res.ok && res.meeting) {
+          setRecordsOpen(false);
+          setSelectedRecordId(null);
+          setSelectedAgentId(null);
+          setCustomizerOpen(false);
+          moveCameraToPreset('meeting');
+          setMeetingModalOpen(true);
+          notify(
+            'success',
+            `Resumed "${res.meeting.topic}" — gathered ${res.meeting.participantIds.length} participants to the Meeting Room.`
+          );
+        } else {
+          notify('warn', res.detail || 'Could not resume meeting');
+        }
+      } catch (err) {
+        notify('error', err instanceof Error ? err.message : 'Failed to resume meeting');
+      } finally {
+        setResumingMeetingId(null);
+      }
+    },
+    [moveCameraToPreset, notify, resumingMeetingId]
   );
 
   const stepSpin = useCallback((deltaPct: number) => {
@@ -506,11 +571,19 @@ export const App: React.FC = () => {
               />
             </div>
             <div className="provider-tabs">
-              {(['all', 'claude', 'codex', 'gemini'] as const).map((p) => {
+              {(['all', 'meetings', 'claude', 'codex', 'gemini'] as const).map((p) => {
                 const count =
                   p === 'all'
-                    ? snapshot.agents.length
-                    : snapshot.agents.filter((a) => a.provider === p).length;
+                    ? snapshot.agents.length + allMeetingChats.length
+                    : p === 'meetings'
+                      ? allMeetingChats.length
+                      : snapshot.agents.filter((a) => a.provider === p).length;
+                const label =
+                  p === 'all'
+                    ? 'All'
+                    : p === 'meetings'
+                      ? 'Meet'
+                      : p[0].toUpperCase() + p.slice(1);
                 return (
                   <button
                     key={p}
@@ -518,7 +591,7 @@ export const App: React.FC = () => {
                     className={`filter-tab ${providerFilter === p ? 'is-active' : ''}`}
                     onClick={() => setProviderFilter(p)}
                   >
-                    {p === 'all' ? 'All' : p[0].toUpperCase() + p.slice(1)}
+                    {label}
                     <span>{count}</span>
                   </button>
                 );
@@ -527,59 +600,180 @@ export const App: React.FC = () => {
           </div>
 
           <div className="roster-list scroller">
-            {filteredAgents.length === 0 ? (
+            {filteredAgents.length === 0 && filteredMeetings.length === 0 ? (
               <div className="empty-state">
-                <p>No sessions found</p>
-                <span>Open Claude, Codex, or Antigravity, or spawn a new agent.</span>
+                <p>{providerFilter === 'meetings' ? 'No meeting chats yet' : 'No sessions found'}</p>
+                <span>
+                  {providerFilter === 'meetings'
+                    ? 'Start a Meeting to store live and ended group chats here.'
+                    : 'Open Claude, Codex, or Antigravity, or spawn a new agent.'}
+                </span>
               </div>
             ) : (
-              filteredAgents.map((agent: AgentSession) => {
-                const palette = PROVIDER_COLORS[agent.provider];
-                const statusColor = STATUS_COLORS[agent.status] || '#71717a';
-                const isSelected = agent.id === selectedAgentId;
-                return (
-                  <div
-                    key={agent.id}
-                    className={`roster-row ${isSelected ? 'is-selected' : ''}`}
-                    onClick={() => handleSelectAgent(agent.id)}
-                  >
-                    <span className="roster-accent" style={{ background: palette.primary }} />
-                    <div className="roster-body">
-                      <div className="roster-top">
-                        <strong className="roster-name">{agent.name}</strong>
-                        <span className="dot" style={{ background: statusColor }} title={agent.status} />
+              <>
+                {filteredAgents.length > 0 && (
+                  <>
+                    {providerFilter === 'all' && filteredMeetings.length > 0 && (
+                      <div className="roster-section-header">
+                        <span>Agents</span>
+                        <span>{filteredAgents.length}</span>
                       </div>
-                      <div className="roster-meta">
-                        <span className="roster-repo">{agent.repoName}</span>
-                        <span className="roster-sep">·</span>
-                        <span className="roster-src">
-                          {agent.zone === 'attention'
-                            ? '??!!! Asking you'
-                            : agent.zone === 'rest'
-                              ? `Rest (${
-                                  agent.inactiveHours < 1
-                                    ? `${Math.max(1, Math.round(agent.inactiveHours * 60))}m`
-                                    : `${agent.inactiveHours.toFixed(1)}h`
-                                })`
-                              : agent.sourceLabel}
-                        </span>
-                      </div>
-                      <p className="roster-task">{agent.currentTask}</p>
+                    )}
+                    {filteredAgents.map((agent: AgentSession) => {
+                      const palette = PROVIDER_COLORS[agent.provider];
+                      const statusColor = STATUS_COLORS[agent.status] || '#71717a';
+                      const isSelected = agent.id === selectedAgentId;
+                      return (
+                        <div
+                          key={agent.id}
+                          className={`roster-row ${isSelected ? 'is-selected' : ''}`}
+                          onClick={() => handleSelectAgent(agent.id)}
+                        >
+                          <span className="roster-accent" style={{ background: palette.primary }} />
+                          <div className="roster-body">
+                            <div className="roster-top">
+                              <strong className="roster-name">{agent.name}</strong>
+                              <span className="dot" style={{ background: statusColor }} title={agent.status} />
+                            </div>
+                            <div className="roster-meta">
+                              <span className="roster-repo">{agent.repoName}</span>
+                              <span className="roster-sep">·</span>
+                              <span className="roster-src">
+                                {agent.zone === 'attention'
+                                  ? 'Waiting for you'
+                                  : agent.zone === 'rest'
+                                    ? `Rest (${
+                                        agent.inactiveHours < 1
+                                          ? `${Math.max(1, Math.round(agent.inactiveHours * 60))}m`
+                                          : `${agent.inactiveHours.toFixed(1)}h`
+                                      })`
+                                    : agent.sourceLabel}
+                              </span>
+                            </div>
+                            <p className="roster-task">{agent.currentTask}</p>
+                          </div>
+                          <button
+                            type="button"
+                            className={`roster-meet-btn ${agent.inMeeting ? 'is-in' : ''}`}
+                            title={agent.inMeeting ? 'Send back to desk' : 'Pull to meeting table'}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleToggleAgentMeeting(agent.id);
+                            }}
+                          >
+                            {agent.inMeeting ? 'In' : '+'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </>
+                )}
+
+                {filteredMeetings.length > 0 && (
+                  <>
+                    <div className="roster-section-header">
+                      <span>Meeting Chats</span>
+                      <span>{filteredMeetings.length}</span>
                     </div>
-                    <button
-                      type="button"
-                      className={`roster-meet-btn ${agent.inMeeting ? 'is-in' : ''}`}
-                      title={agent.inMeeting ? 'Send back to desk' : 'Pull to meeting table'}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleToggleAgentMeeting(agent.id);
-                      }}
-                    >
-                      {agent.inMeeting ? 'In' : '+'}
-                    </button>
-                  </div>
-                );
-              })
+                    {filteredMeetings.map((m) => {
+                      const isLive = Boolean(m.active);
+                      const participantCount =
+                        (m.participantSummary?.length || m.participantIds?.length || 0);
+                      const lastMsg = [...(m.messages || [])]
+                        .reverse()
+                        .find((msg) => msg.senderId !== 'system');
+                      const snippet =
+                        lastMsg?.content ||
+                        m.conclusion ||
+                        m.agenda ||
+                        `${m.messages?.length || 0} messages saved`;
+                      const stampIso = m.endedAt || m.startedAt;
+                      const timeLabel = stampIso
+                        ? new Date(stampIso).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })
+                        : '';
+                      const isResumingThis = resumingMeetingId === m.id;
+
+                      return (
+                        <div
+                          key={m.id}
+                          className={`roster-row roster-meeting-row ${isLive ? 'is-live-meeting' : ''}`}
+                          onClick={() => {
+                            if (isLive) {
+                              setSelectedAgentId(null);
+                              setCustomizerOpen(false);
+                              moveCameraToPreset('meeting');
+                              setMeetingModalOpen(true);
+                            } else {
+                              setSelectedRecordId(m.id);
+                              setRecordsOpen(true);
+                            }
+                          }}
+                        >
+                          <span
+                            className="roster-accent"
+                            style={{
+                              background: isLive ? 'var(--accent)' : 'rgba(255, 255, 255, 0.22)',
+                            }}
+                          />
+                          <div className="roster-body">
+                            <div className="roster-top">
+                              <strong className="roster-name">{m.topic}</strong>
+                              <span
+                                className={`roster-meeting-badge ${isLive ? 'is-live' : 'is-ended'}`}
+                              >
+                                {isLive ? 'Live' : 'Ended'}
+                              </span>
+                            </div>
+                            <div className="roster-meta">
+                              <span className="roster-repo">{m.repoName || 'workspace'}</span>
+                              <span className="roster-sep">·</span>
+                              <span className="roster-src">
+                                {participantCount} {participantCount === 1 ? 'agent' : 'agents'}
+                                {timeLabel ? ` · ${timeLabel}` : ''}
+                              </span>
+                            </div>
+                            <p className="roster-task">{snippet}</p>
+                          </div>
+                          {isLive ? (
+                            <button
+                              type="button"
+                              className="roster-meet-btn is-in"
+                              title="Open live meeting chat"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                moveCameraToPreset('meeting');
+                                setMeetingModalOpen(true);
+                              }}
+                            >
+                              <Users size={11} />
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="roster-meet-btn roster-resume-btn"
+                              disabled={Boolean(snapshot.meeting?.active) || Boolean(resumingMeetingId)}
+                              title={
+                                snapshot.meeting?.active
+                                  ? 'End active meeting first to resume another'
+                                  : 'Gather participants back to Meeting Room & resume chat'
+                              }
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleResumeMeeting(m.id);
+                              }}
+                            >
+                              <RotateCcw size={11} className={isResumingThis ? 'spin' : ''} />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </>
+                )}
+              </>
             )}
           </div>
 
@@ -589,6 +783,8 @@ export const App: React.FC = () => {
             <span>Codex {snapshot.health.codex.count}</span>
             <span>·</span>
             <span>Gemini {snapshot.health.gemini.count}</span>
+            <span>·</span>
+            <span>Chats {allMeetingChats.length}</span>
           </div>
         </aside>
       )}
@@ -799,7 +995,14 @@ export const App: React.FC = () => {
       <MeetingRecordsModal
         open={recordsOpen}
         records={snapshot.meetingHistory}
-        onClose={() => setRecordsOpen(false)}
+        initialRecordId={selectedRecordId}
+        hasActiveMeeting={Boolean(snapshot.meeting?.active)}
+        resumingMeetingId={resumingMeetingId}
+        onResumeMeeting={(id) => void handleResumeMeeting(id)}
+        onClose={() => {
+          setRecordsOpen(false);
+          setSelectedRecordId(null);
+        }}
       />
 
       <TaskBoardModal

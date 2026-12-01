@@ -1,46 +1,59 @@
 import React, { useEffect, useState } from 'react';
-import { FileText, FolderGit2, Users, Clock } from 'lucide-react';
+import { FileText, FolderGit2, Users, Clock, RotateCcw, Loader2 } from 'lucide-react';
 import type { MeetingSession } from '../../shared/types';
 import { PROVIDER_COLORS } from '../scene/roomLayout';
+import { ChatMessageBody } from './ChatMessageBody';
 import { ModalDialog } from './ModalDialog';
 
 interface MeetingRecordsModalProps {
   open: boolean;
   records: MeetingSession[];
+  initialRecordId?: string | null;
+  hasActiveMeeting?: boolean;
+  resumingMeetingId?: string | null;
+  onResumeMeeting?: (meetingId: string) => void;
   onClose: () => void;
 }
 
 export const MeetingRecordsModal: React.FC<MeetingRecordsModalProps> = ({
   open,
   records,
+  initialRecordId,
+  hasActiveMeeting = false,
+  resumingMeetingId = null,
+  onResumeMeeting,
   onClose,
 }) => {
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (open && records.length > 0) {
-      if (!selectedId || !records.some((r) => r.id === selectedId)) {
-        setSelectedId(records[0].id);
-      }
+    if (!open || records.length === 0) return;
+    if (initialRecordId && records.some((r) => r.id === initialRecordId)) {
+      setSelectedId(initialRecordId);
+      return;
     }
-  }, [open, records, selectedId]);
+    if (!selectedId || !records.some((r) => r.id === selectedId)) {
+      setSelectedId(records[0].id);
+    }
+  }, [open, records, initialRecordId, selectedId]);
 
   const activeRecord = records.find((r) => r.id === selectedId) || records[0] || null;
+  const isResumingThis = Boolean(activeRecord && resumingMeetingId === activeRecord.id);
 
   return (
     <ModalDialog
       open={open}
       wide
-      title="Meeting Records & Conclusion Notes"
-      subtitle="Concluded meetings archived with summary conclusions and Markdown files under data/meeting-notes/"
+      title="Meeting Chats & Conclusion Records"
+      subtitle="Review full chat history from concluded meetings — gather participants back to the Meeting Room anytime to follow up"
       onClose={onClose}
     >
       {records.length === 0 ? (
         <div className="empty-state">
           <p>No concluded meetings yet</p>
           <span>
-            When you mark a meeting as ended, its conclusion summary and full transcript will be
-            saved here automatically.
+            When you mark a meeting as ended, its conclusion summary and full chat history will be
+            saved here and in the left sidebar.
           </span>
         </div>
       ) : (
@@ -80,7 +93,30 @@ export const MeetingRecordsModal: React.FC<MeetingRecordsModalProps> = ({
           {activeRecord && (
             <div className="record-detail scroller">
               <div className="record-detail-head">
-                <h2>{activeRecord.topic}</h2>
+                <div className="record-detail-top">
+                  <h2>{activeRecord.topic}</h2>
+                  {onResumeMeeting && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={hasActiveMeeting || Boolean(resumingMeetingId)}
+                      title={
+                        hasActiveMeeting
+                          ? 'End the current active meeting first before resuming another'
+                          : 'Gather these participants back to the Meeting Room and continue chatting with full history'
+                      }
+                      onClick={() => onResumeMeeting(activeRecord.id)}
+                    >
+                      {isResumingThis ? (
+                        <Loader2 size={13} className="spin" />
+                      ) : (
+                        <RotateCcw size={13} />
+                      )}
+                      {isResumingThis ? 'Gathering…' : 'Gather & Resume Chat'}
+                    </button>
+                  )}
+                </div>
+
                 <div className="record-facts">
                   <span>
                     <Clock size={12} />{' '}
@@ -111,10 +147,7 @@ export const MeetingRecordsModal: React.FC<MeetingRecordsModalProps> = ({
                   {(activeRecord.participantSummary || []).map((p, idx) => {
                     const pal = PROVIDER_COLORS[p.provider];
                     return (
-                      <span
-                        key={`${p.name}-${idx}`}
-                        className="pill mini"
-                      >
+                      <span key={`${p.name}-${idx}`} className="pill mini">
                         <span className="dot" style={{ background: pal.primary }} />
                         {p.name} · {p.role}
                       </span>
@@ -128,9 +161,9 @@ export const MeetingRecordsModal: React.FC<MeetingRecordsModalProps> = ({
                 <pre className="conclusion-box">{activeRecord.conclusion || 'No summary saved.'}</pre>
               </section>
 
-              <details className="record-transcript-details">
+              <details className="record-transcript-details" open>
                 <summary>
-                  Full Discussion Transcript ({activeRecord.messages.length} entries)
+                  Full Chat History ({activeRecord.messages.length} entries)
                 </summary>
                 <div className="record-transcript-list">
                   {activeRecord.messages.map((m) => (
@@ -142,7 +175,7 @@ export const MeetingRecordsModal: React.FC<MeetingRecordsModalProps> = ({
                         </strong>
                         <time>{new Date(m.timestamp).toLocaleTimeString()}</time>
                       </div>
-                      <pre className="msg-body">{m.content}</pre>
+                      <ChatMessageBody text={m.content} />
                     </div>
                   ))}
                 </div>

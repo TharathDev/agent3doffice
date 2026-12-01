@@ -166,6 +166,30 @@ test('RoomStore meeting lifecycle and sprint task CRUD work end-to-end', async (
     'Temporary meeting specialists should be removed on adjourn'
   );
 
+  // Resume concluded meeting: must re-gather participants & preserve prior chat history
+  const prevMsgCount = ended.messages.length;
+  const resumed = store.resumeMeeting(ended.id);
+  assert.equal(resumed.id, ended.id);
+  assert.equal(resumed.active, true);
+  assert.equal(resumed.participantIds.length, 3, 'Should re-gather all 3 specialists');
+  assert.equal(resumed.messages.length, prevMsgCount + 1, 'Should preserve prior transcript + resume notice');
+  assert.equal(
+    store.getSnapshot().meetingHistory.some((h) => h.id === ended.id),
+    false,
+    'Resumed meeting should move from ended history to active meeting'
+  );
+  // End resumed meeting and verify history is updated in place without duplicates
+  const reEnded = store.endMeeting({ conclusion: 'Follow-up agreed on migration order.' });
+  assert.equal(reEnded?.id, ended.id);
+  if (reEnded?.noteFilePath && fs.existsSync(reEnded.noteFilePath)) {
+    fs.unlinkSync(reEnded.noteFilePath);
+  }
+  assert.equal(
+    store.getSnapshot().meetingHistory.filter((h) => h.id === ended.id).length,
+    1,
+    'Re-ending resumed meeting must not create duplicate history entries'
+  );
+
   // Test preset unique human names + persistent custom rename & reset
   if (agents.length > 0) {
     const names = agents.map((a) => a.name);

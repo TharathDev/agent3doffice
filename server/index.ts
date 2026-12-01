@@ -302,6 +302,26 @@ app.post('/api/meeting/start', (req, res) => {
   }
 });
 
+app.post('/api/meeting/resume', (req, res) => {
+  const body = req.body as { meetingId?: string };
+  if (!body.meetingId?.trim()) {
+    res.status(400).json({ ok: false, detail: 'meetingId is required' });
+    return;
+  }
+  try {
+    const meeting = store.resumeMeeting(body.meetingId.trim());
+    res.json({ ok: true, meeting });
+  } catch (err) {
+    if (err instanceof MeetingAlreadyActiveError) {
+      res.status(409).json({ ok: false, code: 'meeting_already_active', detail: err.message });
+      return;
+    }
+    const msg = err instanceof Error ? err.message : 'Failed to resume meeting';
+    const status = msg.includes('not found') ? 404 : 400;
+    res.status(status).json({ ok: false, detail: msg });
+  }
+});
+
 app.get('/api/meeting/conclusion-draft', (_req, res) => {
   res.json({ ok: true, draft: store.generateMeetingConclusionDraft() });
 });

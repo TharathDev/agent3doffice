@@ -652,8 +652,8 @@ body,
 }
 
 .provider-tabs {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  display: flex;
+  align-items: center;
   gap: 2px;
   padding: 2px;
   border-radius: 6px;
@@ -662,28 +662,93 @@ body,
 }
 
 .filter-tab {
+  flex: 1 1 auto;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 3px;
   height: 24px;
+  padding: 0 4px;
   border-radius: 4px;
   border: none;
   background: transparent;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
 }
 
 .filter-tab span {
-  font-size: 10px;
+  font-size: 9.5px;
   opacity: 0.7;
+  font-variant-numeric: tabular-nums;
 }
 
 .filter-tab.is-active {
   background: var(--surface-active);
   color: var(--text);
+}
+
+.roster-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 11px 5px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.018);
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+
+.roster-section-header:first-child {
+  border-top: none;
+}
+
+.roster-meeting-row.is-live-meeting {
+  background: var(--accent-surface);
+}
+
+.roster-meeting-badge {
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 4px;
+  flex-shrink: 0;
+  letter-spacing: 0.02em;
+}
+
+.roster-meeting-badge.is-live {
+  background: color-mix(in oklab, var(--ok) 16%, transparent);
+  color: #6ee7a0;
+}
+
+.roster-meeting-badge.is-ended {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-muted);
+}
+
+.roster-resume-btn:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  background: var(--accent-surface);
+  color: var(--accent-soft);
+}
+
+.roster-resume-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.record-detail-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .roster-list {

@@ -1374,12 +1374,113 @@ export class RoomStore {
       ended.noteFilePath = noteFilePath;
     }
 
-    this.meetingHistory = [ended, ...this.meetingHistory].slice(0, 30);
+    this.meetingHistory = [
+      ended,
+      ...this.meetingHistory.filter((m) => m.id !== ended.id),
+    ].slice(0, 30);
     this.meeting = null;
     this.pool.removeMeetingOnlyAgents();
     this.saveState();
     this.emitSnapshot();
     return ended;
+  }
+
+  /**
+   * Re-open a concluded meeting from history, re-gathering its participants to the
+   * 3D Meeting Room table while preserving the full prior conversation transcript.
+   */
+  resumeMeeting(meetingId: string): MeetingSession {
+    if (this.meeting?.active) {
+      if (this.meeting.id === meetingId) {
+        return this.meeting;
+      }
+      throw new MeetingAlreadyActiveError(this.meeting.topic);
+    }
+
+    const record = this.meetingHistory.find((m) => m.id === meetingId);
+    if (!record) {
+      throw new Error('Meeting record not found');
+    }
+
+    const now = new Date().toISOString();
+    const workdir = record.cwd && fs.existsSync(record.cwd) ? record.cwd : process.cwd();
+    const repoName = record.repoName || repoNameFromPath(workdir);
+    const liveAgents = this.getAgents();
+
+    const gatheredIds: string[] = [];
+    const roleAssignments: Record<string, string> = {};
+    const matchedKeys = new Set<string>();
+
+    // 1. Re-seat any original participants whose sessions are still live in the room
+    for (const pid of record.participantIds || []) {
+      const existing = liveAgents.find((a) => a.id === pid);
+      if (existing && !gatheredIds.includes(existing.id)) {
+        const assignedRole = record.roleAssignments?.[pid] || existing.role;
+        gatheredIds.push(existing.id);
+        roleAssignments[existing.id] = assignedRole;
+        matchedKeys.add(`${existing.provider}:${existing.name.toLowerCase()}`);
+      }
+    }
+
+    // 2. Re-spawn fresh dedicated meeting specialists for any archived participants
+    const summaryList = record.participantSummary || [];
+    for (const p of summaryList) {
+      const key = `${p.provider}:${p.name.toLowerCase()}`;
+      if (matchedKeys.has(key)) continue;
+      const created = this.pool.createStandbyAgent({
+        provider: p.provider,
+        name: p.name,
+        role: p.role,
+        cwd: workdir,
+        isMeetingOnly: true,
+      });
+      gatheredIds.push(created.id);
+      roleAssignments[created.id] = p.role;
+      matchedKeys.add(key);
+    }
+
+    const finalAgents = this.getAgents().filter((a) => gatheredIds.includes(a.id));
+    const finalSummary = finalAgents.map((a) => ({
+      name: a.name,
+      role: roleAssignments[a.id] || a.role,
+      provider: a.provider,
+    }));
+
+    const resumeNotice: MeetingMessage = {
+      id: crypto.randomUUID(),
+      timestamp: now,
+      senderId: 'system',
+      senderName: 'Meeting Room',
+      content: `Meeting resumed by GM — gathered ${
+        finalSummary.length > 0
+          ? finalSummary.map((p) => `${p.name} (${p.role})`).join(', ')
+          : 'participants'
+      } back to the Meeting Room for follow-up.`,
+      deliveryStatus: 'local',
+    };
+
+    this.meetingAbort = new AbortController();
+    this.meeting = {
+      ...record,
+      active: true,
+      endedAt: undefined,
+      cwd: workdir,
+      repoName,
+      participantIds: gatheredIds,
+      mutedIds: [],
+      roleAssignments,
+      participantSummary: finalSummary.length > 0 ? finalSummary : record.participantSummary,
+      messages: [...record.messages, resumeNotice],
+      roundtableRunning: false,
+      activeSpeakerId: null,
+      pendingReplies: [],
+    };
+
+    // Remove temporarily from ended history while active so it appears once as Live
+    this.meetingHistory = this.meetingHistory.filter((m) => m.id !== meetingId);
+    this.saveState();
+    this.emitSnapshot();
+    return this.meeting;
   }
 
   // --- Sprint Task Board ---
