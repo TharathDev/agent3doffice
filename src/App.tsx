@@ -85,6 +85,20 @@ interface Toast {
   text: string;
 }
 
+function initialsFor(name: string): string {
+  const parts = name.trim().split(/[\s_-]+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return name.slice(0, 2).toUpperCase() || 'AI';
+}
+
+function cleanPreviewText(raw: string): string {
+  return raw
+    .replace(/^\s*\[Round(?:table)?\s*#\d+(?:\s+Dry-Run)?\]\s*/i, '')
+    .replace(/<\/?(?:USER_REQUEST|ide_opened_file|ide_selection|ADDITIONAL_METADATA|CONTEXT_SUMMARY)[^>]*>/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 const EMPTY_SNAPSHOT: RoomSnapshot = {
   agents: [],
   meeting: null,
@@ -744,46 +758,72 @@ export const App: React.FC = () => {
                       const palette = PROVIDER_COLORS[agent.provider];
                       const statusColor = STATUS_COLORS[agent.status] || '#71717a';
                       const isSelected = agent.id === selectedAgentId;
+                      const stateLabel =
+                        agent.zone === 'attention'
+                          ? 'Waiting'
+                          : agent.zone === 'rest'
+                            ? agent.inactiveHours < 1
+                              ? `${Math.max(1, Math.round(agent.inactiveHours * 60))}m`
+                              : `${agent.inactiveHours.toFixed(1)}h`
+                            : agent.status === 'working'
+                              ? 'Active'
+                              : 'Idle';
+                      const previewText =
+                        cleanPreviewText(agent.currentTask || agent.lastMessage || '') ||
+                        `Session in ${agent.repoName || 'workspace'}`;
                       return (
                         <div
                           key={agent.id}
                           className={`roster-row ${isSelected ? 'is-selected' : ''}`}
                           onClick={() => handleSelectAgent(agent.id)}
                         >
-                          <span className="roster-accent" style={{ background: palette.primary }} />
+                          <div
+                            className="roster-avatar"
+                            style={{ background: palette.primary }}
+                            title={`${palette.label} · ${agent.status}`}
+                          >
+                            {initialsFor(agent.name)}
+                            <span
+                              className={`roster-status-dot ${
+                                agent.status === 'working' ? 'is-pulse' : ''
+                              }`}
+                              style={{ background: statusColor }}
+                            />
+                          </div>
                           <div className="roster-body">
                             <div className="roster-top">
                               <strong className="roster-name">{agent.name}</strong>
-                              <span className="dot" style={{ background: statusColor }} title={agent.status} />
-                            </div>
-                            <div className="roster-meta">
-                              <span className="roster-repo">{agent.repoName}</span>
-                              <span className="roster-sep">·</span>
-                              <span className="roster-src">
-                                {agent.zone === 'attention'
-                                  ? 'Waiting for you'
-                                  : agent.zone === 'rest'
-                                    ? `Rest (${
-                                        agent.inactiveHours < 1
-                                          ? `${Math.max(1, Math.round(agent.inactiveHours * 60))}m`
-                                          : `${agent.inactiveHours.toFixed(1)}h`
-                                      })`
-                                    : agent.sourceLabel}
+                              <span
+                                className={`roster-time ${
+                                  agent.zone === 'attention'
+                                    ? 'is-waiting'
+                                    : agent.status === 'working'
+                                      ? 'is-active'
+                                      : ''
+                                }`}
+                              >
+                                {stateLabel}
                               </span>
                             </div>
-                            <p className="roster-task">{agent.currentTask}</p>
+                            <p className="roster-task">{previewText}</p>
+                            <div className="roster-meta">
+                              <span className="record-repo-chip">{agent.repoName}</span>
+                              <span className="roster-src">{agent.role}</span>
+                              <button
+                                type="button"
+                                className={`roster-meet-btn ${agent.inMeeting ? 'is-in' : ''}`}
+                                title={
+                                  agent.inMeeting ? 'Send back to desk' : 'Pull to meeting table'
+                                }
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleToggleAgentMeeting(agent.id);
+                                }}
+                              >
+                                {agent.inMeeting ? 'In' : '+'}
+                              </button>
+                            </div>
                           </div>
-                          <button
-                            type="button"
-                            className={`roster-meet-btn ${agent.inMeeting ? 'is-in' : ''}`}
-                            title={agent.inMeeting ? 'Send back to desk' : 'Pull to meeting table'}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleToggleAgentMeeting(agent.id);
-                            }}
-                          >
-                            {agent.inMeeting ? 'In' : '+'}
-                          </button>
                         </div>
                       );
                     })}
@@ -798,20 +838,16 @@ export const App: React.FC = () => {
                     </div>
                     {filteredMeetings.map((m) => {
                       const isLive = Boolean(m.active);
+                      const squad = (m.participantSummary || []).slice(0, 3);
                       const participantCount =
-                        (m.participantSummary?.length || m.participantIds?.length || 0);
+                        m.participantSummary?.length || m.participantIds?.length || 0;
                       const lastMsg = [...(m.messages || [])]
                         .reverse()
                         .find((msg) => msg.senderId !== 'system');
-                      const rawSnippet =
-                        lastMsg?.content ||
-                        m.conclusion ||
-                        m.agenda ||
-                        `${m.messages?.length || 0} messages saved`;
-                      const snippet = rawSnippet.replace(
-                        /^\s*\[Round(?:table)?\s*#\d+(?:\s+Dry-Run)?\]\s*/i,
-                        ''
-                      );
+                      const rawSnippet = lastMsg
+                        ? `${lastMsg.senderName}: ${lastMsg.content}`
+                        : m.conclusion || m.agenda || `${m.messages?.length || 0} messages saved`;
+                      const snippet = cleanPreviewText(rawSnippet);
                       const stampIso = m.endedAt || m.startedAt;
                       const timeLabel = stampIso
                         ? new Date(stampIso).toLocaleTimeString([], {
@@ -837,62 +873,76 @@ export const App: React.FC = () => {
                             }
                           }}
                         >
-                          <span
-                            className="roster-accent"
-                            style={{
-                              background: isLive ? 'var(--accent)' : 'rgba(255, 255, 255, 0.22)',
-                            }}
-                          />
+                          <div className="record-avatar-stack" aria-hidden="true">
+                            {squad.length > 0 ? (
+                              squad.map((p, i) => (
+                                <span
+                                  key={`${p.name}-${i}`}
+                                  className="record-mini-avatar"
+                                  style={{ background: PROVIDER_COLORS[p.provider].primary }}
+                                >
+                                  {initialsFor(p.name)}
+                                </span>
+                              ))
+                            ) : (
+                              <span
+                                className="record-mini-avatar"
+                                style={{ background: '#d4a146' }}
+                              >
+                                GM
+                              </span>
+                            )}
+                          </div>
                           <div className="roster-body">
                             <div className="roster-top">
                               <strong className="roster-name">{m.topic}</strong>
-                              <span
-                                className={`roster-meeting-badge ${isLive ? 'is-live' : 'is-ended'}`}
-                              >
-                                {isLive ? 'Live' : 'Ended'}
-                              </span>
-                            </div>
-                            <div className="roster-meta">
-                              <span className="roster-repo">{m.repoName || 'workspace'}</span>
-                              <span className="roster-sep">·</span>
-                              <span className="roster-src">
-                                {participantCount} {participantCount === 1 ? 'agent' : 'agents'}
-                                {timeLabel ? ` · ${timeLabel}` : ''}
-                              </span>
+                              {isLive ? (
+                                <span className="roster-meeting-badge is-live">Live</span>
+                              ) : (
+                                <span className="roster-time">{timeLabel}</span>
+                              )}
                             </div>
                             <p className="roster-task">{snippet}</p>
+                            <div className="roster-meta">
+                              <span className="record-repo-chip">{m.repoName || 'workspace'}</span>
+                              <span className="roster-src">
+                                {participantCount} {participantCount === 1 ? 'agent' : 'agents'}
+                              </span>
+                              {isLive ? (
+                                <button
+                                  type="button"
+                                  className="roster-meet-btn is-in"
+                                  title="Open live meeting chat"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    moveCameraToPreset('meeting');
+                                    setMeetingModalOpen(true);
+                                  }}
+                                >
+                                  <Users size={11} />
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="roster-meet-btn roster-resume-btn"
+                                  disabled={
+                                    Boolean(snapshot.meeting?.active) || Boolean(resumingMeetingId)
+                                  }
+                                  title={
+                                    snapshot.meeting?.active
+                                      ? 'End active meeting first to resume another'
+                                      : 'Gather participants back to Meeting Room & resume chat'
+                                  }
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void handleResumeMeeting(m.id);
+                                  }}
+                                >
+                                  <RotateCcw size={11} className={isResumingThis ? 'spin' : ''} />
+                                </button>
+                              )}
+                            </div>
                           </div>
-                          {isLive ? (
-                            <button
-                              type="button"
-                              className="roster-meet-btn is-in"
-                              title="Open live meeting chat"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                moveCameraToPreset('meeting');
-                                setMeetingModalOpen(true);
-                              }}
-                            >
-                              <Users size={11} />
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              className="roster-meet-btn roster-resume-btn"
-                              disabled={Boolean(snapshot.meeting?.active) || Boolean(resumingMeetingId)}
-                              title={
-                                snapshot.meeting?.active
-                                  ? 'End active meeting first to resume another'
-                                  : 'Gather participants back to Meeting Room & resume chat'
-                              }
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void handleResumeMeeting(m.id);
-                              }}
-                            >
-                              <RotateCcw size={11} className={isResumingThis ? 'spin' : ''} />
-                            </button>
-                          )}
                         </div>
                       );
                     })}
