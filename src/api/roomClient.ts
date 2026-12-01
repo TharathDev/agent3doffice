@@ -229,6 +229,16 @@ export const roomApi = {
   getHealth: () => probeBridgeHealth(),
   getSnapshot: () => jsonFetch<RoomSnapshot>('/api/snapshot'),
   refresh: () => jsonFetch<RoomSnapshot>('/api/refresh', { method: 'POST' }),
+  ensureFolder: (folderPath: string, createIfMissing = false) =>
+    jsonFetch<{ ok: boolean; path: string; created: boolean }>('/api/system/ensure-folder', {
+      method: 'POST',
+      body: JSON.stringify({ path: folderPath, createIfMissing }),
+    }),
+  pickFolder: () =>
+    jsonFetch<{ ok: boolean; path?: string; canceled?: boolean; detail?: string }>(
+      '/api/system/pick-folder',
+      { method: 'POST' }
+    ),
   dispatch: (req: DispatchRequest) =>
     jsonFetch<DispatchResult>('/api/agents/dispatch', {
       method: 'POST',

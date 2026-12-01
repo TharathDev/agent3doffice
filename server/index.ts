@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import express from 'express';
@@ -97,6 +98,72 @@ app.get('/api/snapshot', (_req, res) => {
 app.post('/api/refresh', async (_req, res) => {
   const snap = await store.refreshDiscovery();
   res.json(snap);
+});
+
+// Local Workspace Folder Helpers (protected by /api bridge token auth)
+app.post('/api/system/ensure-folder', (req, res) => {
+  const body = (req.body || {}) as { path?: string; createIfMissing?: boolean };
+  const raw = (body.path || '').trim();
+  if (!raw) {
+    res.status(400).json({ ok: false, detail: 'Folder path is required' });
+    return;
+  }
+  const expanded = raw === '~' ? os.homedir() : raw.startsWith('~/') ? path.join(os.homedir(), raw.slice(2)) : raw;
+  const resolved = path.resolve(expanded);
+  try {
+    if (fs.existsSync(resolved)) {
+      const stat = fs.statSync(resolved);
+      if (!stat.isDirectory()) {
+        res.status(400).json({ ok: false, detail: `Path exists but is not a directory: ${resolved}` });
+        return;
+      }
+      res.json({ ok: true, path: resolved, created: false });
+      return;
+    }
+    if (!body.createIfMissing) {
+      res.status(404).json({
+        ok: false,
+        code: 'folder_not_found',
+        detail: `Folder does not exist yet: ${resolved}. Enable "Create if new" to create it.`,
+      });
+      return;
+    }
+    fs.mkdirSync(resolved, { recursive: true });
+    res.status(201).json({ ok: true, path: resolved, created: true });
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      detail: err instanceof Error ? err.message : 'Could not access or create folder',
+    });
+  }
+});
+
+app.post('/api/system/pick-folder', (_req, res) => {
+  if (process.platform !== 'darwin') {
+    res.status(400).json({
+      ok: false,
+      detail: 'Native folder picker is supported on macOS; enter or paste a folder path directly.',
+    });
+    return;
+  }
+  execFile(
+    'osascript',
+    ['-e', 'POSIX path of (choose folder with prompt "Select working directory for Agent 3D Office")'],
+    { timeout: 60_000 },
+    (err, stdout) => {
+      if (err) {
+        const msg = String(err.message || '');
+        if (msg.includes('-128') || msg.toLowerCase().includes('canceled')) {
+          res.json({ ok: false, canceled: true });
+          return;
+        }
+        res.status(500).json({ ok: false, detail: 'Could not open macOS folder picker' });
+        return;
+      }
+      const picked = stdout.trim().replace(/\/+$/, '') || '/';
+      res.json({ ok: true, path: picked });
+    }
+  );
 });
 
 app.post('/api/agents/dispatch', async (req, res) => {

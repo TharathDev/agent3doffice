@@ -3020,8 +3020,75 @@ dialog.modal-dialog::backdrop {
   max-width: 116px;
 }
 
-.dock-folder-chip {
+.dock-folder-group {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dock-folder-add-btn,
+.dock-folder-close-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: #131418;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.dock-folder-add-btn:hover,
+.dock-folder-close-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.dock-folder-add-btn.is-active {
+  border-color: rgba(20, 184, 166, 0.5);
+  background: rgba(20, 184, 166, 0.14);
+  color: #5eead4;
+}
+
+.dock-add-folder-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 7px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #121317;
+}
+
+.dock-folder-input {
+  flex: 1;
+  min-width: 140px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: #0d0e12;
+  color: var(--text);
+  font-size: 11px;
+}
+
+.dock-folder-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.dock-create-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
 }
 
 .dock-chat-target {

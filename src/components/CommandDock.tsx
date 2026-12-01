@@ -2,11 +2,15 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUp,
   Briefcase,
+  Check,
   Cpu,
   FolderGit2,
+  FolderOpen,
+  FolderPlus,
   MessageSquare,
   Plus,
   Sparkles,
+  X,
 } from 'lucide-react';
 import type { AgentProvider, AgentSession } from '../../shared/types';
 import { PROVIDER_COLORS } from '../scene/roomLayout';
@@ -54,6 +58,30 @@ const MODEL_PRESETS: Record<AgentProvider, Array<{ value: string; label: string 
   ],
 };
 
+const CUSTOM_FOLDERS_KEY = 'agent-rooms-custom-folders-v1';
+const ADD_FOLDER_SENTINEL = '__ADD_NEW_FOLDER__';
+
+function loadSavedFolders(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_FOLDERS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string' && x.trim().length > 0) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCustomFolders(list: string[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(CUSTOM_FOLDERS_KEY, JSON.stringify(list.slice(0, 24)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function shortRepoLabel(cwd: string): string {
   const parts = cwd.replace(/\/+$/, '').split('/').filter(Boolean);
   return parts[parts.length - 1] || cwd || '~';
@@ -74,12 +102,20 @@ export const CommandDock: React.FC<CommandDockProps> = ({
   const [model, setModel] = useState('');
   const [role, setRole] = useState('Backend');
   const [cwd, setCwd] = useState(defaultCwd);
+  const [customFolders, setCustomFolders] = useState<string[]>(() => loadSavedFolders());
+  const [addingFolder, setAddingFolder] = useState(false);
+  const [newFolderInput, setNewFolderInput] = useState('');
+  const [createIfMissing, setCreateIfMissing] = useState(true);
+  const [folderBusy, setFolderBusy] = useState(false);
   const [prompt, setPrompt] = useState('');
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!cwd && defaultCwd) setCwd(defaultCwd);
+    if ((!cwd || cwd === '~') && defaultCwd && defaultCwd !== '~') {
+      setCwd(defaultCwd);
+    }
   }, [defaultCwd, cwd]);
 
   // When an agent is selected (e.g. just launched or clicked), offer seamless chat continuity
@@ -92,11 +128,64 @@ export const CommandDock: React.FC<CommandDockProps> = ({
   }, [selectedAgent, mode]);
 
   const workspaceChoices = useMemo(() => {
-    const set = new Set<string>(recentWorkspaces.filter(Boolean));
+    const set = new Set<string>();
+    for (const dir of customFolders) if (dir) set.add(dir);
+    for (const dir of recentWorkspaces) if (dir) set.add(dir);
     if (defaultCwd) set.add(defaultCwd);
     if (cwd) set.add(cwd);
     return Array.from(set);
-  }, [recentWorkspaces, defaultCwd, cwd]);
+  }, [customFolders, recentWorkspaces, defaultCwd, cwd]);
+
+  const rememberAndSelectFolder = (resolvedPath: string) => {
+    setCwd(resolvedPath);
+    setCustomFolders((prev) => {
+      const next = [resolvedPath, ...prev.filter((p) => p !== resolvedPath)];
+      saveCustomFolders(next);
+      return next;
+    });
+    setNewFolderInput('');
+    setAddingFolder(false);
+  };
+
+  const handleAddFolder = async () => {
+    const raw = newFolderInput.trim();
+    if (!raw || folderBusy) return;
+    setFolderBusy(true);
+    try {
+      const res = await roomApi.ensureFolder(raw, createIfMissing);
+      if (res.ok && res.path) {
+        rememberAndSelectFolder(res.path);
+        onNotify(
+          'success',
+          res.created
+            ? `Created & selected folder ${shortRepoLabel(res.path)}`
+            : `Added folder ${shortRepoLabel(res.path)}`
+        );
+      }
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Could not add folder');
+    } finally {
+      setFolderBusy(false);
+    }
+  };
+
+  const handleBrowseFolder = async () => {
+    if (folderBusy) return;
+    setFolderBusy(true);
+    try {
+      const res = await roomApi.pickFolder();
+      if (res.ok && res.path) {
+        rememberAndSelectFolder(res.path);
+        onNotify('success', `Selected folder ${shortRepoLabel(res.path)}`);
+      } else if (!res.canceled && res.detail) {
+        onNotify('warn', res.detail);
+      }
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Could not open folder picker');
+    } finally {
+      setFolderBusy(false);
+    }
+  };
 
   const handleProviderChange = (next: AgentProvider) => {
     setProvider(next);
@@ -258,24 +347,102 @@ export const CommandDock: React.FC<CommandDockProps> = ({
               </select>
             </label>
 
-            {/* Folder Picker */}
-            <label className="dock-select-chip dock-folder-chip" title={cwd || defaultCwd}>
-              <FolderGit2 size={12} />
-              <select
-                aria-label="Workspace Folder"
-                value={cwd}
-                onChange={(e) => setCwd(e.target.value)}
+            {/* Folder Picker + Quick Add New Folder */}
+            <div className="dock-folder-group">
+              <label className="dock-select-chip" title={cwd || defaultCwd}>
+                <FolderGit2 size={12} />
+                <select
+                  aria-label="Workspace Folder"
+                  value={cwd}
+                  onChange={(e) => {
+                    if (e.target.value === ADD_FOLDER_SENTINEL) {
+                      setAddingFolder(true);
+                      window.setTimeout(() => folderInputRef.current?.focus(), 0);
+                      return;
+                    }
+                    setCwd(e.target.value);
+                  }}
+                >
+                  {workspaceChoices.map((dir) => (
+                    <option key={dir} value={dir}>
+                      {shortRepoLabel(dir)}
+                    </option>
+                  ))}
+                  <option value={ADD_FOLDER_SENTINEL}>+ Add / Browse Folder…</option>
+                </select>
+              </label>
+              <button
+                type="button"
+                className={`dock-folder-add-btn ${addingFolder ? 'is-active' : ''}`}
+                title="Add or create a new working folder"
+                aria-label="Add working folder"
+                onClick={() => {
+                  setAddingFolder((v) => !v);
+                  window.setTimeout(() => folderInputRef.current?.focus(), 0);
+                }}
               >
-                {workspaceChoices.map((dir) => (
-                  <option key={dir} value={dir}>
-                    {shortRepoLabel(dir)}
-                  </option>
-                ))}
-              </select>
-            </label>
+                <FolderPlus size={12} />
+              </button>
+            </div>
           </>
         )}
       </div>
+
+      {/* Inline Add / Create / Browse Working Folder Row */}
+      {!isChatMode && addingFolder && (
+        <div className="dock-add-folder-row">
+          <input
+            ref={folderInputRef}
+            type="text"
+            className="dock-folder-input mono"
+            value={newFolderInput}
+            onChange={(e) => setNewFolderInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                void handleAddFolder();
+              } else if (e.key === 'Escape') {
+                setAddingFolder(false);
+              }
+            }}
+            placeholder="Type folder path (e.g. ~/projects/new-app)…"
+            disabled={folderBusy}
+          />
+          <label className="dock-create-toggle" title="Create the directory on disk if it does not exist yet">
+            <input
+              type="checkbox"
+              checked={createIfMissing}
+              onChange={(e) => setCreateIfMissing(e.target.checked)}
+            />
+            <span>Create if new</span>
+          </label>
+          <button
+            type="button"
+            className="dock-mini-btn"
+            disabled={folderBusy}
+            title="Pick a folder using native Finder dialog"
+            onClick={() => void handleBrowseFolder()}
+          >
+            <FolderOpen size={12} /> Browse
+          </button>
+          <button
+            type="button"
+            className="dock-mini-btn is-accent"
+            disabled={folderBusy || !newFolderInput.trim()}
+            onClick={() => void handleAddFolder()}
+          >
+            <Check size={12} /> Add
+          </button>
+          <button
+            type="button"
+            className="dock-folder-close-btn"
+            aria-label="Cancel add folder"
+            onClick={() => setAddingFolder(false)}
+          >
+            <X size={12} />
+          </button>
+        </div>
+      )}
 
       {/* Prompt Composer Row */}
       <form className="command-dock-form" onSubmit={handleSubmit}>
